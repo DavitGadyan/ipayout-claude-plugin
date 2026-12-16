@@ -3,7 +3,7 @@
    then hide the legend and the credits footer (kept in the page source for attribution):
    sed -i '' 's#</head>#<style>\#legend,\#credits{display:none}</style></head>#' docs/ipayout-flow-architecture.html */
 const ARCH = {
-  title: 'ipayout AI Software Factory',
+  title: 'ipayout AI Software Factory — Phase 1',
   serviceLabel: 'Service',
   boardTitle: 'Process flow',
   hint: 'Hover highlights connections · click an icon for what it does in each step · icons with + open to show their parts.',
