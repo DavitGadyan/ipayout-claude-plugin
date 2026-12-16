@@ -46,8 +46,10 @@ consent once when the first user signs in (the sign-in page asks for it).
 ```json
 { "paths": ["src/"], "checks": [ { "name": "tests", "run": "npm ci && npm test", "cwd": "." } ] }
 ```
-`checks` are the only commands Claude may run besides those in a user-approved plan. Reviewers: the ticket's author
-(as Azure DevOps reports it) is added to every draft PR and @mentioned; an optional `"reviewers"` list adds more. Add a `CLAUDE.md` with the repo's rules (template: `plugins/ipayout/templates/CLAUDE.md.template`).
+`checks` are the only commands Claude may run besides those in a user-approved plan. Reviewers are chosen per PR:
+at delivery Claude asks who should review and offers people from Azure DevOps (ticket author, recent PR reviewers and
+committers of that repo, or any name you type); they are added to the draft PR and @mentioned. An optional
+`"reviewers"` list in `.ipayout.json` adds team defaults to the options. Add a `CLAUDE.md` with the repo's rules (template: `plugins/ipayout/templates/CLAUDE.md.template`).
 
 ## 5. Board review state (recommended)
 Organization settings → Process → your process → *Create inherited process* (if it is a system process) → each

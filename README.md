@@ -36,7 +36,7 @@ Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
 ## For the company admin (once)
 - The Azure DevOps organization must be connected to Microsoft Entra ID (company orgs normally are).
 - In each product repository add `.ipayout.json` — which folders tickets may change and the check commands
-  (PR reviewers default to the ticket's author from Azure DevOps; optional `"reviewers"` adds more):
+  (reviewers are chosen per PR: Claude asks who should review and offers people from Azure DevOps):
   ```json
   { "paths": ["src/"], "checks": [{ "name": "tests", "run": "npm ci && npm test", "cwd": "." }] }
   ```
@@ -56,6 +56,7 @@ Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
 ## Good to know
 - Changes are delivered by creating or updating **text files**; deleting, renaming or binary files are left to a person.
 - **Approval mode** (plugin setting): *ask* (default) = one question before coding and one before delivery;
-  *auto* = no stops, except when the critic blocks, checks fail, the review isn't approved or the ticket is unclear.
+  *auto* = no stops, except when the critic blocks, checks fail, the review isn't approved or the ticket is unclear
+  (reviewer = the ticket's author). In *ask* mode Claude also asks **who should review**, with people from Azure DevOps.
 - Claude never publishes, approves or merges a PR.
 - Tests: `node --test plugins/ipayout/tests/*.test.mjs`

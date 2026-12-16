@@ -19,6 +19,7 @@ Arguments `$ARGUMENTS` (repo and PR id; ask if missing).
    → `workspace_ready` → edit only in `editHere`.
 6. `run_checks` → **ipayout:reviewer** → `review_record`.
 7. `git_commit` → **ipayout:critic** (delivery) → `critique_record` → AskUserQuestion → `run_approve gate: delivery`
-   → `delivery_files` → `ado` `repo_file_write` per file → `delivery_verify`.
+   → `delivery_files` → `ado` `repo_file_write` per file (content `"@ipayout:file"`) → `delivery_verify`.
+   The PR already has its reviewers; ask only if the user wants to add someone (same Azure DevOps candidates as ticket step 9).
 8. `ado` `repo_pull_request_thread_write` reply on each thread (change + short commit, or the question); comment
    on the ticket; `run_update to: completed`; show `run_get` report.

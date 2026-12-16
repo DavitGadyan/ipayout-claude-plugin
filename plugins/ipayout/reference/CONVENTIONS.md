@@ -22,6 +22,11 @@
 - **auto**: no stops at plan or delivery. Still stop and ask when the critic blocks, checks keep failing, the review
   is blocked, or the ticket is unclear. A human always merges the PR.
 
+## Reviewers
+Asked at delivery (multi-select): candidates come only from Azure DevOps — ticket author, recent PR reviewers and
+commit authors in the repo, the repo's optional `.ipayout.json` `reviewers` — or a name the user types (resolved with
+`core_get_identity_ids`). Never use an email from memory, git config or a guess. Auto mode: the ticket's author.
+
 ## Asking the user
 Unclear requirements, repository, scope, review comments, and both approvals → **AskUserQuestion** with concrete
 options (recommended first). Questions go to the ticket author only when the user chooses that.

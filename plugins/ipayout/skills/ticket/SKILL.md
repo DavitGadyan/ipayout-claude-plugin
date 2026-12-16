@@ -43,18 +43,24 @@ Report only what tools returned.
 8. **Code review** — **ipayout:reviewer** → `review_record` **before touching any file** (edits are blocked while a
    review is pending). Want to fix findings, even minor ones? Record `changes_requested` (one fix cycle), then edit,
    `run_checks`, review again. Otherwise record `approved` and list the minor findings for the PR. `blocked` → stop.
-9. **Final critique and approval** — `git_commit`; **ipayout:critic** (stage delivery) → `critique_record`;
-   **ask** → one AskUserQuestion "Push and open a draft PR?" → `run_approve gate: delivery`; **auto** →
-   `run_approve gate: delivery` directly unless the critic blocked.
+9. **Final critique, reviewers and approval** — `git_commit`; **ipayout:critic** (stage delivery) → `critique_record`.
+   **Reviewer candidates — only from Azure DevOps, never from memory, git or a guess:** the ticket's author
+   (`System.CreatedBy`), people who reviewed recent PRs in this repo (`ado` `repo_pull_request` list, status All,
+   top 20 → their reviewers), authors of recent commits to it (`ado` `repo_search_commits`, top 20), plus any
+   `reviewers` in the repo's `.ipayout.json`. Drop the signed-in user and duplicates; keep up to 4, most relevant first.
+   **ask** → one AskUserQuestion with two questions: "Push and open a draft PR?" (Push / Fix first / Not yet) and
+   "Who should review the PR?" (**multiSelect**, the candidates as options with where each came from; the user can
+   type another name in "Other" — resolve it with `ado` `core_get_identity_ids`; if several match, ask again).
+   Push → `run_approve gate: delivery`. **auto** → `run_approve gate: delivery` unless the critic blocked; reviewers
+   = the ticket's author (+ `.ipayout.json` reviewers); say so in the report.
 10. **Deliver** — `factory` `delivery_files` (adds the change record; returns the changed files) → `ado`
     `repo_file_write` for each file, one at a time, with `content: "@ipayout:file"` — **never paste file contents**;
     the plugin inserts the exact reviewed file → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
     `isDraft: true`, source = run branch, target = default branch, title `#<id> <title>`, `workItems: "<id>"`,
     description (ticket, changes, checks with exit codes, review, critic points, risks, run id).
-    Reviewers = the ticket's author (`System.CreatedBy` as Azure DevOps returns it) plus any `reviewers` the team
-    put in the repo's `.ipayout.json` — never an email from memory, git or a guess. Look each one up with
+    Reviewers = the people chosen in step 9 (auto mode: the ticket's author). Look each one up with
     `ado` `core_get_identity_ids`, add them (`repo_pull_request_write` update_reviewers, add) and @mention them in
-    a PR comment (`repo_pull_request_thread_write` create).
+    a PR comment (`repo_pull_request_thread_write` create). No reviewer chosen → leave the PR without reviewers and say so.
     `run_update to: updating_work_item`. Ticket: State = first **Resolved**-category state if the type has one,
     tags `-claude-active +in-review`, comment with the PR link (`wit_work_item_write`, `wit_work_item_comment_write`).
     `run_update to: completed` → show `factory` `run_get` report verbatim.
