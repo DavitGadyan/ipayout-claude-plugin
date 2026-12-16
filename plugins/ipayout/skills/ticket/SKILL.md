@@ -51,8 +51,10 @@ Report only what tools returned.
     the plugin inserts the exact reviewed file → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
     `isDraft: true`, source = run branch, target = default branch, title `#<id> <title>`, `workItems: "<id>"`,
     description (ticket, changes, checks with exit codes, review, critic points, risks, run id).
-    Reviewers = `.ipayout.json` `reviewers` + ticket author: `ado` `repo_pull_request_write` update_reviewers
-    (add) and a PR comment @mentioning them (`repo_pull_request_thread_write` create).
+    Reviewers = the ticket's author (`System.CreatedBy` as Azure DevOps returns it) plus any `reviewers` the team
+    put in the repo's `.ipayout.json` — never an email from memory, git or a guess. Look each one up with
+    `ado` `core_get_identity_ids`, add them (`repo_pull_request_write` update_reviewers, add) and @mention them in
+    a PR comment (`repo_pull_request_thread_write` create).
     `run_update to: updating_work_item`. Ticket: State = first **Resolved**-category state if the type has one,
     tags `-claude-active +in-review`, comment with the PR link (`wit_work_item_write`, `wit_work_item_comment_write`).
     `run_update to: completed` → show `factory` `run_get` report verbatim.

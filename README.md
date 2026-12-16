@@ -35,9 +35,10 @@ Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## For the company admin (once)
 - The Azure DevOps organization must be connected to Microsoft Entra ID (company orgs normally are).
-- In each product repository add `.ipayout.json` — which folders tickets may change, the check commands, PR reviewers:
+- In each product repository add `.ipayout.json` — which folders tickets may change and the check commands
+  (PR reviewers default to the ticket's author from Azure DevOps; optional `"reviewers"` adds more):
   ```json
-  { "paths": ["src/"], "checks": [{ "name": "tests", "run": "npm ci && npm test", "cwd": "." }], "reviewers": ["lead@yourcompany.com"] }
+  { "paths": ["src/"], "checks": [{ "name": "tests", "run": "npm ci && npm test", "cwd": "." }] }
   ```
 - Recommended: an **In Review** state between *Doing* and *Done* — `/ipayout:admin` walks you through it.
 - Optional: install for everyone with Claude managed settings. Step by step: [docs/COMPANY_SETUP.md](docs/COMPANY_SETUP.md).

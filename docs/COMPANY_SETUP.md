@@ -44,10 +44,10 @@ consent once when the first user signs in (the sign-in page asks for it).
 ## 4. Per product repository (by the team, normal PR)
 `.ipayout.json` on the default branch:
 ```json
-{ "checks": [ { "name": "tests", "run": "npm ci && npm test", "cwd": "." } ], "reviewers": ["lead@yourcompany.com"] }
+{ "paths": ["src/"], "checks": [ { "name": "tests", "run": "npm ci && npm test", "cwd": "." } ] }
 ```
-`checks` are the only commands Claude may run besides those in a user-approved plan. `reviewers` are added to every
-draft PR and @mentioned. Add a `CLAUDE.md` with the repo's rules (template: `plugins/ipayout/templates/CLAUDE.md.template`).
+`checks` are the only commands Claude may run besides those in a user-approved plan. Reviewers: the ticket's author
+(as Azure DevOps reports it) is added to every draft PR and @mentioned; an optional `"reviewers"` list adds more. Add a `CLAUDE.md` with the repo's rules (template: `plugins/ipayout/templates/CLAUDE.md.template`).
 
 ## 5. Board review state (recommended)
 Organization settings → Process → your process → *Create inherited process* (if it is a system process) → each
