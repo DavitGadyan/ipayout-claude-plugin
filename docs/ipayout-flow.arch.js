@@ -1,8 +1,9 @@
 /* ipayout AI Software Factory — current process flow (v5).
-   Build: python3 ~/.claude/skills/architecture-design/scripts/build.py docs/ipayout-flow.arch.js -o docs/ipayout-flow-architecture.html --check */
+   Build: python3 ~/.claude/skills/architecture-design/scripts/build.py docs/ipayout-flow.arch.js -o docs/ipayout-flow-architecture.html --check
+   then hide the legend and the credits footer (kept in the page source for attribution):
+   sed -i '' 's#</head>#<style>\#legend,\#credits{display:none}</style></head>#' docs/ipayout-flow-architecture.html */
 const ARCH = {
-  title: 'ipayout AI Software Factory: ticket to reviewed draft PR',
-  subtitle: 'Azure Boards ticket → Claude Desktop → access-control hooks → Azure DevOps MCP (your own Microsoft sign-in) → reviewed files committed → draft PR. Numbers on the arrows are the steps. Hover an icon to highlight its flow, click it for the details.',
+  title: 'ipayout AI Software Factory',
   serviceLabel: 'Service',
   boardTitle: 'Process flow',
   hint: 'Hover highlights connections · click an icon for what it does in each step · icons with + open to show their parts.',
