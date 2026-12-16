@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 // Evidence from REAL Azure DevOps MCP responses. The PostToolUse hook passes each successful `ado` write call
 // here; the result is stored in the run, and the factory's gates and reports use only this — never the agent's
 // own claims about what it did.
@@ -106,7 +107,9 @@ export function capture(run, toolName, input = {}, response) {
 
   if (name === "repo_file_write" && run.state === "pushing_branch" && strip(input.branchName) === run.plannedBranch) {
     ev.filesWritten ||= {};
-    ev.filesWritten[input.path] = { ok: !failed, at: now(), sha: hashText(input.content || "") };
+    let content = input.content || "";
+    if (content === "@ipayout:file" && run.workspace?.worktree) { try { content = readFileSync(`${run.workspace.worktree}${input.path}`, "utf8"); } catch { /* keep */ } }
+    ev.filesWritten[input.path] = { ok: !failed, at: now(), sha: hashText(content) };
     return `${input.path} ${failed ? "write FAILED" : "committed to " + run.plannedBranch}`;
   }
 

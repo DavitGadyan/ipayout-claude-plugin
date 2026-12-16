@@ -143,19 +143,23 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.deepEqual(paths.filter((x) => x !== ledgerFile), ["/NOTES.md", "/app.txt"], "only the ticket's files + change record");
   assert.match(ledgerFile, /^\/changes\/ann\/\d{4}-\d{2}-\d{2}-wi42\.md$/);
   assert.equal(ledgerFile.slice(13, 23), new Date().toISOString().slice(0, 10), "dated on delivery");
-  assert.match(p.files.find((f) => f.path === ledgerFile).content, /Which version\? → \*\*v2\*\*/);
+  assert.match(readFileSync(join(ws.worktree, ledgerFile.slice(1)), "utf8"), /Which version\? → \*\*v2\*\*/);
   assert.equal(p.files.find((f) => f.path === "/app.txt").action, "update");
   // MCP commits: only listed files, only to the planned branch, only now
   assert.match(gate(ado("repo_file_write"), { repositoryId: "demo", branchName: ap.plannedBranch, path: "/secret.txt", content: "x" }), /not in the reviewed delivery list/);
   assert.match(gate(ado("repo_file_write"), { repositoryId: "demo", branchName: "main", path: "/app.txt", content: "x" }), /only during delivery/);
+  const { fillDeliveryContent } = await import("../scripts/guard.mjs");
+  assert.ok(p.files.every((f) => f.content === undefined), "the delivery list carries no contents");
   for (const f of p.files) {
-    assert.equal(gate(ado("repo_file_write"), { repositoryId: "demo", branchName: ap.plannedBranch, path: f.path, content: f.content, action: f.action }), null);
-    if (f.path !== "/NOTES.md") hook(ado("repo_file_write"), { action: f.action, branchName: ap.plannedBranch, path: f.path, content: f.content }, [{ type: "text", text: "{}" }]);
+    assert.equal(gate(ado("repo_file_write"), { repositoryId: "demo", branchName: ap.plannedBranch, path: f.path, content: "@ipayout:file", action: f.action }), null);
+    const filled = fillDeliveryContent({ tool: ado("repo_file_write"), input: { branchName: ap.plannedBranch, path: f.path, content: "@ipayout:file" } }, store);
+    assert.equal(filled.content, readFileSync(join(ws.worktree, f.path.slice(1)), "utf8"), "hook inserts the exact reviewed file");
+    if (f.path !== "/NOTES.md") hook(ado("repo_file_write"), { action: f.action, branchName: ap.plannedBranch, path: f.path, content: filled.content }, [{ type: "text", text: "{}" }]);
   }
   assert.deepEqual(call("delivery_verify", { runId: id }).pending, ["/NOTES.md"], "missing commit detected");
   hook(ado("repo_file_write"), { action: "create", branchName: ap.plannedBranch, path: "/NOTES.md", content: "tampered\n" }, [{ type: "text", text: "{}" }]);
   assert.deepEqual(call("delivery_verify", { runId: id }).pending, ["/NOTES.md"], "content must match the reviewed file");
-  hook(ado("repo_file_write"), { action: "create", branchName: ap.plannedBranch, path: "/NOTES.md", content: "v2 notes\n" }, [{ type: "text", text: "{}" }]);
+  hook(ado("repo_file_write"), { action: "create", branchName: ap.plannedBranch, path: "/NOTES.md", content: "@ipayout:file" }, [{ type: "text", text: "{}" }]);
   assert.equal(call("delivery_verify", { runId: id }).state, "creating_pull_request");
 
   // PR via ado: draft only, only for this branch, no vote/complete
@@ -247,4 +251,12 @@ test("identity comes from Azure DevOps, never from git or a guess", async () => 
     [{ type: "text", text: JSON.stringify({ id: 9, fields: { "System.State": "Doing", "System.Tags": "claude-active", "System.ChangedBy": { displayName: "Dev One", uniqueName: "dev@contoso.com" } } }) }]);
   assert.equal(run.evidence.actor.email, "dev@contoso.com");
   assert.equal(run.user, "dev@contoso.com", "run recorded for the signed-in user");
+});
+
+test("change record renders clarifications in any shape", async () => {
+  const { clarificationLine } = await import("../scripts/lib/ledger.mjs");
+  assert.equal(clarificationLine({ question: "Toolchain?", answer: "Vite" }), "- Toolchain? → **Vite**");
+  assert.equal(clarificationLine({ q: "Folder?", a: "project/hello-world", by: "dev@contoso.com" }), "- Folder? → **project/hello-world** (dev@contoso.com)");
+  assert.equal(clarificationLine("New app in project/"), "- New app in project/");
+  assert.doesNotMatch(clarificationLine({ topic: "x" }), /undefined/);
 });

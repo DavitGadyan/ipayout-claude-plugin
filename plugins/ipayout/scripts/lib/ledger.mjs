@@ -31,6 +31,14 @@ export function ledgerEntry(run, files) {
   };
 }
 
+/** One readable line per clarification, whatever shape the plan used ({question, answer}, {q, a}, or text). */
+export function clarificationLine(c) {
+  if (typeof c === "string") return `- ${c}`;
+  const q = c.question ?? c.q ?? c.topic ?? "";
+  const ans = c.answer ?? c.a ?? c.decision ?? c.value ?? "";
+  return q && ans ? `- ${q} → **${ans}**${c.by ? ` (${c.by})` : ""}` : `- ${JSON.stringify(c)}`;
+}
+
 export function renderLedger(e) {
   const who = (p) => (p ? `${p.name || ""}${p.email ? ` <${p.email}>` : ""}`.trim() : "unknown");
   const lines = [
@@ -48,7 +56,7 @@ export function renderLedger(e) {
     `| Delivery approved | ${e.deliveryApproved ? `${e.deliveryApproved.by} at ${e.deliveryApproved.at}` : "no"} |`,
     "",
     "## Acceptance criteria", ...(e.acceptanceCriteria.length ? e.acceptanceCriteria.map((a) => `- ${a}`) : ["- (none recorded)"]),
-    ...(e.clarifications?.length ? ["", "## Clarified before starting", ...e.clarifications.map((c) => `- ${c.question} → **${c.answer}** (${c.by || "user"})`)] : []),
+    ...(e.clarifications?.length ? ["", "## Clarified before starting", ...e.clarifications.map(clarificationLine)] : []),
     "", "## Plan", e.planSummary || "-",
     "", "## Files changed", ...e.filesChanged.map((f) => `- \`${f}\``),
     "", "## Checks", ...e.checks.map((c) => `- ${c.passed ? "✅" : "❌"} ${c.name}: \`${c.command}\` → exit ${c.exitCode}`),

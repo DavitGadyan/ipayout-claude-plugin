@@ -2,7 +2,7 @@
 // i-payout safety guard for Claude Code (PreToolUse hook).
 // Reads the hook JSON on stdin. Exit 2 + stderr = block the tool call. Exit 0 = allow.
 // Node only (no Python needed), so it runs the same on Windows and macOS.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { loadSettings } from "./lib/settings.mjs";
 import { EDITABLE, RunStore } from "./lib/runs.mjs";
@@ -140,6 +140,21 @@ export function autoAllow({ tool, input, cwd }, store) {
   return false;
 }
 
+/**
+ * Delivery: Claude sends only the path; the hook inserts the exact reviewed file from the run workspace (whatever
+ * Claude sent as content is ignored), so delivery is fast and cannot alter the code.
+ */
+export function fillDeliveryContent({ tool, input }, store) {
+  if (!tool.endsWith("_ado__repo_file_write")) return null;
+  const branch = strip(input.branchName);
+  const run = store.list({ active: true }).find((r) => r.plannedBranch === branch && r.state === "pushing_branch");
+  const entry = run?.delivery?.files?.find((f) => f.path === input.path);
+  if (!entry) return null;
+  const file = resolve(run.workspace.worktree, `.${input.path}`);
+  if (!file.startsWith(resolve(run.workspace.worktree) + "/") || !existsSync(file)) return null;
+  return { ...input, action: entry.action, content: readFileSync(file, "utf8"), commitMessage: input.commitMessage || run.delivery.commitMessage };
+}
+
 // ---------- workflow gates (AI Software Factory spec: AT-05, AT-06, AT-11, section 10.3) ----------
 const GIT_WRITE = /\bgit\b[^|;&]*\b(commit|push|merge|rebase|reset|checkout|switch|worktree|stash|clean|cherry-pick|revert|am|tag)\b|\bgit\b[^|;&]*\bbranch\b[^|;&]*\s-[dDmM]\b/;
 const SHELL_WRITE = /(^|[^>])>{1,2}(?!&)|\btee\b|\bsed\s+-i|\b(rm|mv|cp|touch|truncate|mkdir)\s/;
@@ -236,6 +251,11 @@ function main() {
     process.exit(0);
   }
   if (gate) block(gate);
+  const filled = fillDeliveryContent({ tool, input }, new RunStore(settings.dataDir));
+  if (filled) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: exact reviewed file inserted", updatedInput: filled } }));
+    process.exit(0);
+  }
   if (autoAllow({ tool, input, cwd: data.cwd }, new RunStore(settings.dataDir))) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: within this session's project, run and gates" } }));
   }

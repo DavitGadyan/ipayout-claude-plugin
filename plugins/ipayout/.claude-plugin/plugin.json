@@ -1,6 +1,6 @@
 {
   "name": "ipayout",
-  "version": "5.3.0",
+  "version": "5.3.1",
   "description": "AI Software Factory blueprint for Claude: one Azure Boards ticket to a tested, independently reviewed draft PR in Azure Repos \u2014 everything through Microsoft's Azure DevOps MCP with each user's own Microsoft sign-in; no credentials, git sign-in or company data in the plugin.",
   "author": {
     "name": "David Gadyan"

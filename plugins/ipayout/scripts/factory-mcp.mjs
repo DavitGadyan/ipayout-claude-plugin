@@ -71,6 +71,16 @@ function report(run) {
   return lines.join("\n");
 }
 
+/** What Claude sends per file: only the path — the plugin's hook puts in the exact reviewed content. */
+const FILL = "@ipayout:file";
+function deliveryInstructions(run, files) {
+  return {
+    branch: run.plannedBranch, commitMessage: run.delivery.commitMessage,
+    files: files.map((f) => ({ path: f.path, action: f.action })),
+    how: `For each file call ado repo_file_write { action, repositoryId: "${run.repo?.name}", project: "${run.project}", branchName: "${run.plannedBranch}", path, content: "${FILL}", commitMessage } — one at a time. Do NOT paste file contents: the plugin inserts the exact reviewed file. Then factory delivery_verify.`,
+  };
+}
+
 const TOOLS = {
   status: {
     description: "Show this session's context (organization, project, user, repositories — chosen with /ipayout:start), the neutral team policy, prerequisites (Node, git for local diffs) and active runs. Read-only. Call this first.",
@@ -362,7 +372,7 @@ const TOOLS = {
   },
 
   delivery_files: {
-    description: "After the user's delivery approval: write the change record, then return every changed file (path, action create|update, content) to commit to the planned branch with ado repo_file_write — one call per file, using the commitMessage given. Deleted and binary files are not supported by the MCP and stop delivery.",
+    description: "After the user's delivery approval: write the change record and return the list of changed files (path, action create|update). Commit each with ado repo_file_write using content \"@ipayout:file\" — the plugin inserts the exact reviewed content, so never paste file contents. Deleted and binary files are not supported by the MCP and stop delivery.",
     schema: { runId: { type: "string" }, required: ["runId"] },
     run(a) {
       const run = store.get(a.runId);
@@ -393,11 +403,9 @@ const TOOLS = {
         store.save(run);
         store.audit(run.id, { actor: "factory", event: "delivery_prepared", files: files.length, ledger: run.ledger });
         store.transition(run, "pushing_branch", { actor: "factory", reason: "delivery approved", force: true });
-        return { branch: run.plannedBranch, commitMessage: run.delivery.commitMessage, files, next: "ado repo_file_write for each file (branchName = branch), then factory delivery_verify" };
+        return deliveryInstructions(run, run.delivery.files);
       }
-      const pending = run.delivery.files.filter((f) => !run.evidence?.filesWritten?.[f.path]?.ok);
-      const contents = pending.map((f) => ({ ...f, content: readFileSync(join(ws.worktree, f.path.slice(1)), "utf8") }));
-      return { branch: run.plannedBranch, commitMessage: run.delivery.commitMessage, files: contents, next: "write the pending files, then delivery_verify" };
+      return deliveryInstructions(run, run.delivery.files.filter((f) => !run.evidence?.filesWritten?.[f.path]?.ok));
     },
   },
 

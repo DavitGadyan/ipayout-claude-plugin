@@ -46,9 +46,9 @@ Report only what tools returned.
 9. **Final critique and approval** — `git_commit`; **ipayout:critic** (stage delivery) → `critique_record`;
    **ask** → one AskUserQuestion "Push and open a draft PR?" → `run_approve gate: delivery`; **auto** →
    `run_approve gate: delivery` directly unless the critic blocked.
-10. **Deliver** — `factory` `delivery_files` (adds the change record; returns every changed file) → `ado`
-    `repo_file_write` for each file (action as given, branchName = planned branch, commitMessage as given, content
-    exactly as given) → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
+10. **Deliver** — `factory` `delivery_files` (adds the change record; returns the changed files) → `ado`
+    `repo_file_write` for each file, one at a time, with `content: "@ipayout:file"` — **never paste file contents**;
+    the plugin inserts the exact reviewed file → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
     `isDraft: true`, source = run branch, target = default branch, title `#<id> <title>`, `workItems: "<id>"`,
     description (ticket, changes, checks with exit codes, review, critic points, risks, run id).
     Reviewers = `.ipayout.json` `reviewers` + ticket author: `ado` `repo_pull_request_write` update_reviewers
