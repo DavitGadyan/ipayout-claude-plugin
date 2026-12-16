@@ -22,6 +22,7 @@ export function loadSettings(env = process.env) {
   return {
     config,
     org: opt("ADO_ORG") || null,
+    approvalMode: (opt("APPROVAL_MODE") || "ask").toLowerCase() === "auto" ? "auto" : "ask",
     workspaceRoot: workspaceRoot(env, config, opt("ADO_ORG") || "default"),
     dataDir: clean(env.IPAYOUT_DATA_DIR) || join(homedir(), ".ipayout"),
   };

@@ -19,7 +19,8 @@
   },
   "approvals": {
     "plan": true,
-    "delivery": true
+    "delivery": true,
+    "confirm_click": false
   },
   "protected_branches": [
     "main",

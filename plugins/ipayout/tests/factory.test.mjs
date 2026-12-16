@@ -88,7 +88,7 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   call("critique_record", { runId: id, stage: "plan", verdict: "block", summary: "wrong folder", points: [{ severity: "block", point: "x" }] });
   assert.throws(() => call("run_approve", { runId: id, gate: "plan", summary: "x" }), /BLOCKED/);
   call("critique_record", { runId: id, stage: "plan", verdict: "pass", summary: "fine" });
-  assert.ok(gate("mcp__plugin_ipayout_factory__run_approve", { runId: id, gate: "plan", summary: "ok" }).ask, "approval needs a human click");
+  assert.equal(gate("mcp__plugin_ipayout_factory__run_approve", { runId: id, gate: "plan", summary: "ok" }), null, "one prompt: the dialog answer is the approval");
   const ap = call("run_approve", { runId: id, gate: "plan", summary: "user said yes" });
   assert.equal(ap.plannedBranch, "ticket/42-bump-app-to-v2");
 

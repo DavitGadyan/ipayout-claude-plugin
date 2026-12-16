@@ -124,6 +124,22 @@ export function checkAdoGate(tool, input, session, runs) {
   }
 }
 
+export const approvalMode = (env = process.env) => {
+  const v = String(env.CLAUDE_PLUGIN_OPTION_APPROVAL_MODE || env.IPAYOUT_APPROVAL_MODE || "").trim().toLowerCase();
+  return v === "auto" ? "auto" : "ask";
+};
+
+/** Calls the plugin itself has vetted: approve them so Claude Code does not ask again for each step. */
+export function autoAllow({ tool, input, cwd }, store) {
+  if (tool.startsWith("mcp__plugin_ipayout_factory__") || tool.startsWith("mcp__plugin_ipayout_ado__")) return true; // passed every gate above
+  const fileTools = { Write: "file_path", Edit: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
+  if (fileTools[tool] && input[fileTools[tool]]) {
+    const hit = store.findByPath(resolve(cwd || ".", input[fileTools[tool]]));
+    return !!(hit && hit.where === "worktree" && EDITABLE.includes(hit.run.state)); // inside the run's own workspace
+  }
+  return false;
+}
+
 // ---------- workflow gates (AI Software Factory spec: AT-05, AT-06, AT-11, section 10.3) ----------
 const GIT_WRITE = /\bgit\b[^|;&]*\b(commit|push|merge|rebase|reset|checkout|switch|worktree|stash|clean|cherry-pick|revert|am|tag)\b|\bgit\b[^|;&]*\bbranch\b[^|;&]*\s-[dDmM]\b/;
 const SHELL_WRITE = /(^|[^>])>{1,2}(?!&)|\btee\b|\bsed\s+-i|\b(rm|mv|cp|touch|truncate|mkdir)\s/;
@@ -179,7 +195,9 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
   }
   if (tool.includes("_factory__") && name === "run_approve") {
     const gate = input.gate === "delivery" ? "delivery" : "plan";
-    if (policy.approvals?.[gate] === false) return null;
+    // Default: the user's answer in the question dialog IS the approval (one prompt). Teams that want an extra
+    // confirmation click set approvals.confirm_click = true. In approval mode "auto" there is no stop at all.
+    if (policy.approvals?.[gate] === false || policy.approvals?.confirm_click !== true || approvalMode() === "auto") return null;
     let detail = "";
     try {
       const run = store.get(input.runId);
@@ -218,6 +236,9 @@ function main() {
     process.exit(0);
   }
   if (gate) block(gate);
+  if (autoAllow({ tool, input, cwd: data.cwd }, new RunStore(settings.dataDir))) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: within this session's project, run and gates" } }));
+  }
   process.exit(0);
 }
 

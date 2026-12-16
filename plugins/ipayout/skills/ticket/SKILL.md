@@ -24,8 +24,9 @@ Report only what tools returned.
 4. **Plan** → `run_update plan:{summary, acceptanceCriteria, clarifications, changes (exact files, one folder),
    checks [{name, run, cwd}], risks} to: awaiting_plan_approval`. Only create/update text files — deleting or
    renaming files and binaries cannot be delivered through the MCP (say so in the plan if the ticket needs it).
-   Launch **ipayout:critic** (stage plan) → `critique_record`. Show plan + critic points → AskUserQuestion
-   Approve / Change / Cancel → `factory` `run_approve gate: plan` (Claude Code asks to confirm).
+   Launch **ipayout:critic** (stage plan) → `critique_record`. Show plan + critic points. Then by `status.approvalMode`:
+   **ask** → one AskUserQuestion Approve / Change / Cancel → `run_approve gate: plan` (no second confirmation);
+   **auto** → `run_approve gate: plan` directly (summary "auto"); a critic **block** always stops and asks.
 5. **Start in Azure DevOps** (the answers are recorded automatically and prove the user's write access):
    - `ado` `repo_create_branch` (branchName = `plannedBranch`, source = default branch);
    - `ado` `wit_work_item_write` update: State = first **InProgress**-category state of the type (from
@@ -43,7 +44,8 @@ Report only what tools returned.
    review is pending). Want to fix findings, even minor ones? Record `changes_requested` (one fix cycle), then edit,
    `run_checks`, review again. Otherwise record `approved` and list the minor findings for the PR. `blocked` → stop.
 9. **Final critique and approval** — `git_commit`; **ipayout:critic** (stage delivery) → `critique_record`;
-   AskUserQuestion "Push and open a draft PR?" → `run_approve gate: delivery`.
+   **ask** → one AskUserQuestion "Push and open a draft PR?" → `run_approve gate: delivery`; **auto** →
+   `run_approve gate: delivery` directly unless the critic blocked.
 10. **Deliver** — `factory` `delivery_files` (adds the change record; returns every changed file) → `ado`
     `repo_file_write` for each file (action as given, branchName = planned branch, commitMessage as given, content
     exactly as given) → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:

@@ -16,7 +16,8 @@
       ],
       "env": {
         "IPAYOUT_ADO_ORG": "${user_config.ado_org}",
-        "CLAUDE_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}"
+        "CLAUDE_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}",
+        "IPAYOUT_APPROVAL_MODE": "${user_config.approval_mode}"
       }
     }
   }

@@ -54,5 +54,7 @@ Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## Good to know
 - Changes are delivered by creating or updating **text files**; deleting, renaming or binary files are left to a person.
+- **Approval mode** (plugin setting): *ask* (default) = one question before coding and one before delivery;
+  *auto* = no stops, except when the critic blocks, checks fail, the review isn't approved or the ticket is unclear.
 - Claude never publishes, approves or merges a PR.
 - Tests: `node --test plugins/ipayout/tests/*.test.mjs`

@@ -79,6 +79,9 @@ const TOOLS = {
       const v = (cmd, args) => { const r = G.sh(cmd, args, { timeout: 15_000 }); return r.code === 0 ? (r.out.split("\n")[0] || "ok") : null; };
       return {
         organization: settings.org || "not set — plugin option 'Azure DevOps organization'",
+        approvalMode: settings.approvalMode === "auto"
+          ? "auto — do not ask at plan or delivery; still stop on a critic block, failed checks, a blocked review or unclear requirements"
+          : "ask — one question at plan approval and one at delivery",
         session: session || "none — run /ipayout:start",
         policy: publicSettings(settings).policy,
         prerequisites: { node: process.version, git: v("git", ["--version"]) },
@@ -206,7 +209,8 @@ const TOOLS = {
         else need(crit.diff === hashDiff(run), "the code changed after the delivery critique — run the critic again");
         need(crit.verdict !== "block" || a.overrideBlock === true, `the critic BLOCKED the ${a.gate}: ${crit.summary}. Show this to the user; only continue with overrideBlock=true if they explicitly accept it`);
       }
-      const approval = { by: me(run)?.email || "the signed-in Azure DevOps user", at: new Date().toISOString(), summary: a.summary };
+      if (settings.approvalMode === "auto") need(run.critique?.[a.gate]?.verdict !== "block", "auto mode never overrides a critic block — ask the user");
+      const approval = { by: settings.approvalMode === "auto" ? `auto mode (${me(run)?.email || "signed-in user"})` : me(run)?.email || "the signed-in Azure DevOps user", mode: settings.approvalMode, at: new Date().toISOString(), summary: a.summary };
       if (a.gate === "plan") {
         run.approvals.plan = approval;
         run.plannedBranch = run.kind === "pr_fix" && run.prBranch ? run.prBranch : `${policy.branch_prefix}${run.workItemId}-${G.slugify(run.title)}`;

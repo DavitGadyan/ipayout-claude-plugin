@@ -1,6 +1,6 @@
 {
   "name": "ipayout",
-  "version": "5.2.1",
+  "version": "5.3.0",
   "description": "AI Software Factory blueprint for Claude: one Azure Boards ticket to a tested, independently reviewed draft PR in Azure Repos \u2014 everything through Microsoft's Azure DevOps MCP with each user's own Microsoft sign-in; no credentials, git sign-in or company data in the plugin.",
   "author": {
     "name": "David Gadyan"
@@ -17,6 +17,16 @@
       "title": "Azure DevOps organization",
       "description": "Your company's organization name (the part after dev.azure.com/). Ask your admin.",
       "required": true
+    },
+    "approval_mode": {
+      "type": "string",
+      "title": "Approval mode",
+      "description": "ask = Claude asks you once before coding (plan) and once before delivering (push + draft PR). auto = no stops; Claude still stops when the critic blocks, checks fail, the review is not approved or the ticket is unclear. A human always merges the PR.",
+      "options": [
+        "ask",
+        "auto"
+      ],
+      "default": "ask"
     }
   },
   "license": "LicenseRef-Proprietary"

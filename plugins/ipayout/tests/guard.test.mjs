@@ -70,3 +70,17 @@ test("repo paths: only the project folder(s) and the change record may change", 
   assert.deepEqual(outsidePaths(["/project/a.js"], ["/project"], "changes"), []);
   assert.deepEqual(outsidePaths(["anything.txt"], [], "changes"), [], "no paths setting = whole repository");
 });
+
+test("fewer prompts: vetted plugin calls are auto-allowed; approvals ask only when configured", async () => {
+  const { autoAllow, approvalMode, checkGates } = await import("../scripts/guard.mjs");
+  const fakeStore = { findByPath: () => null, list: () => [], get: () => { throw new Error("none"); } };
+  assert.equal(autoAllow({ tool: "mcp__plugin_ipayout_factory__status", input: {} }, fakeStore), true);
+  assert.equal(autoAllow({ tool: "mcp__plugin_ipayout_ado__wit_work_item", input: {} }, fakeStore), true);
+  assert.equal(autoAllow({ tool: "Bash", input: { command: "ls" } }, fakeStore), false, "shell is never auto-allowed");
+  assert.equal(autoAllow({ tool: "Edit", input: { file_path: "/etc/hosts" } }, fakeStore), false, "edits outside a run workspace are not");
+  assert.equal(approvalMode({ CLAUDE_PLUGIN_OPTION_APPROVAL_MODE: "auto" }), "auto");
+  assert.equal(approvalMode({ CLAUDE_PLUGIN_OPTION_APPROVAL_MODE: "${user_config.approval_mode}" }), "ask", "unset option = ask");
+  const approve = { tool: "mcp__plugin_ipayout_factory__run_approve", input: { runId: "x", gate: "plan" } };
+  assert.equal(checkGates(approve, fakeStore, { approvals: { plan: true, delivery: true } }), null, "default: the dialog answer is the approval");
+  assert.ok(checkGates(approve, fakeStore, { approvals: { plan: true, delivery: true, confirm_click: true } }).ask, "extra click only when configured");
+});

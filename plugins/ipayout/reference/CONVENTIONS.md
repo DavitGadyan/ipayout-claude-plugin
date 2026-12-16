@@ -17,6 +17,11 @@
   session, and any `ado` write that is not part of an active run (no create/delete/vote/complete/merge).
 - Ticket and PR results are taken from the real `ado` responses (recorded by a hook), never from your summary.
 
+## Approval mode (`status.approvalMode`)
+- **ask** (default): exactly one question before coding (plan) and one before delivery. No extra confirmations.
+- **auto**: no stops at plan or delivery. Still stop and ask when the critic blocks, checks keep failing, the review
+  is blocked, or the ticket is unclear. A human always merges the PR.
+
 ## Asking the user
 Unclear requirements, repository, scope, review comments, and both approvals → **AskUserQuestion** with concrete
 options (recommended first). Questions go to the ticket author only when the user chooses that.
