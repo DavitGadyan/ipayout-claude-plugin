@@ -121,7 +121,11 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
 
   // AT-08/09 review loop
   assert.match(call("git_diff", { runId: id }).diff, /\+v2/);
-  assert.equal(call("review_record", { runId: id, decision: "changes_requested", summary: "add notes" }).state, "changes_requested");
+  assert.match(gate("Edit", { file_path: join(ws.worktree, "app.txt") }), /review is pending/, "no edits while the review is pending");
+  writeFileSync(join(ws.worktree, "early-fix.txt"), "x\n"); // e.g. an edit that slipped in through another route
+  assert.throws(() => call("review_record", { runId: id, decision: "approved", summary: "x" }), /code changed after the last checks/, "approval needs the exact checked code");
+  assert.equal(call("review_record", { runId: id, decision: "changes_requested", summary: "add notes" }).state, "changes_requested", "changes requested is accepted anyway");
+  (await import("node:fs")).rmSync(join(ws.worktree, "early-fix.txt"));
   writeFileSync(join(ws.worktree, "NOTES.md"), "v2 notes\n");
   call("run_checks", { runId: id });
   assert.equal(call("review_record", { runId: id, decision: "approved", summary: "good" }).state, "awaiting_delivery_approval");

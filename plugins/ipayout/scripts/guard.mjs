@@ -144,6 +144,9 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
         return `this repository only allows changes inside ${paths.join(", ")} (its .ipayout.json "paths")`;
       }
     }
+    if (hit.where === "worktree" && hit.run.state === "reviewing") {
+      return `a review is pending for run ${hit.run.id}: record the reviewer's decision first (review_record). To fix findings — even minor ones — record "changes_requested", then edit`;
+    }
     if (hit.where === "worktree" && !EDITABLE.includes(hit.run.state)) {
       return `run ${hit.run.id} is in state '${hit.run.state}'. Files can be edited only after the user approves the plan and before delivery`;
     }

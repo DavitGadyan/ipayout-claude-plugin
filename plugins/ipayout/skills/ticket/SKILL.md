@@ -39,7 +39,9 @@ Report only what tools returned.
    — the plugin writes each file into the workspace — → `factory` `workspace_ready` (skipped = binaries).
    Then edit **only under `editHere`**, only planned files.
 7. **Checks** — `run_checks` until `allPassed: true` (show commands, exit codes).
-8. **Code review** — **ipayout:reviewer** → `review_record` (fix loop within the limit; `blocked` → stop).
+8. **Code review** — **ipayout:reviewer** → `review_record` **before touching any file** (edits are blocked while a
+   review is pending). Want to fix findings, even minor ones? Record `changes_requested` (one fix cycle), then edit,
+   `run_checks`, review again. Otherwise record `approved` and list the minor findings for the PR. `blocked` → stop.
 9. **Final critique and approval** — `git_commit`; **ipayout:critic** (stage delivery) → `critique_record`;
    AskUserQuestion "Push and open a draft PR?" → `run_approve gate: delivery`.
 10. **Deliver** — `factory` `delivery_files` (adds the change record; returns every changed file) → `ado`

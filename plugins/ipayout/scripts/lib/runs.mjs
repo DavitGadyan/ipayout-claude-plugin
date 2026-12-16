@@ -31,8 +31,8 @@ const NEXT = {
 };
 const ANYTIME = ["blocked", "failed", "cancelled"];
 export const TERMINAL = ["completed", "failed", "cancelled"];
-/** States in which the run worktree may be edited (after plan approval, before delivery). */
-export const EDITABLE = ["implementing", "running_checks", "reviewing", "changes_requested"];
+/** States in which the run workspace may be edited: after plan approval, outside a pending review, before delivery. */
+export const EDITABLE = ["implementing", "running_checks", "changes_requested"];
 
 export class RunError extends Error {}
 

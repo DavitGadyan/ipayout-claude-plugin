@@ -321,7 +321,9 @@ const TOOLS = {
       const run = store.get(a.runId);
       need(run.state === "reviewing", "review is recorded in state reviewing (after checks passed)");
       const current = hashDiff(run);
-      need(current === run.checkedDiff, "code changed after the last checks — run checks again before review");
+      // An approval must be of exactly the checked code; "changes requested" sends the run back to be fixed,
+      // re-checked and re-reviewed anyway, so it is accepted even if the code moved.
+      if (a.decision !== "changes_requested") need(current === run.checkedDiff, "code changed after the last checks — run checks again before review");
       run.review = { ...run.review, decision: a.decision, findings: a.findings || [], acceptance: a.acceptance || [], summary: a.summary, reviewedDiff: current, at: new Date().toISOString() };
       store.save(run);
       store.audit(run.id, { actor: "reviewer", event: "review", decision: a.decision, findings: (a.findings || []).length });
