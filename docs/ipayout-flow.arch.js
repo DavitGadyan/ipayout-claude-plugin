@@ -15,7 +15,6 @@ const ARCH = {
     sec:    { label: 'Access control', color: 'red' },
     local:  { label: 'Local workflow', color: 'green' },
     data:   { label: 'Records', color: 'orange' },
-    later:  { label: 'Phase 2', color: 'amber' },
   },
 
   nodes: [
@@ -29,11 +28,6 @@ const ARCH = {
       what: 'Holds the tickets. Claude only reads and updates them through the Azure DevOps MCP:<ul><li>④ read ticket + comments</li><li>⑤ clarifications or questions as comments</li><li>⑧ moved to the first <b>in-progress</b> state, assigned, tag <b>claude-active</b></li><li>⑯ moved to the <b>Resolved</b>-category state (e.g. <b>In Review</b>), tag <b>in-review</b>, PR link</li></ul>States are picked by category, never hard-coded. Done stays a human step.',
       why: 'Everyone sees who works on what and where each ticket is, without asking.',
       tech: ['Azure Boards', 'state categories'] },
-    { id: 'phase2', g: 'later', icon: 'az:servicebus', x: 20, y: 205, label: 'Auto trigger', sub: 'Service Bus',
-      svc: 'Azure Service Bus (Phase 2 option)',
-      what: 'In Phase 2 a Boards service hook would queue new tickets automatically, so runs start without a developer typing a command.',
-      why: 'Phase 1 keeps a human starting every run; the same skills, gates and agents are reused later.',
-      off: 'Not in Phase 1 · developers start each run', tech: ['Service Hooks', 'Service Bus'] },
     { id: 'dev', g: 'user', icon: 'az:users', x: 20, y: 500, label: 'Developer', sub: 'Claude Desktop',
       svc: 'Developer with a Claude seat · Claude Desktop (Code tab) or Claude Code CLI / VS Code',
       what: '② types <code>/ipayout:start</code> (signs in, picks a project) and <code>/ipayout:ticket</code> or just "implement the next ticket". Answers clarifying dialogs (⑤), <b>approves the plan</b> (⑦) and at ⑬ <b>approves delivery and picks who reviews</b> (people offered from Azure DevOps). One dialog per decision. Approval mode <b>auto</b> skips ⑦ and ⑬ (reviewer = ticket author) but still stops on a critic block, failing checks or an unclear ticket. Reviews and merges the PR like any other.',
@@ -89,7 +83,6 @@ const ARCH = {
   edges: [
     { from: 'author', to: 'boards', label: '① ticket', s: 'r@.25', t: 'l@.25' },
     { from: 'boards', to: 'author', label: '⑤ questions', style: 'return', s: 'l@.8', t: 'r@.8' },
-    { from: 'boards', to: 'phase2', label: 'auto', style: 'off', s: 'b@.3', t: 'r@.3' },
     { from: 'dev', to: 'claude', label: '② start', s: 't@.75', t: 'l@.7' },
     { from: 'claude', to: 'dev', label: '⑤⑦⑬ ask', style: 'return', s: 'b@.4', t: 'r@.4' },
     { from: 'claude', to: 'hooks', label: 'every call' },
