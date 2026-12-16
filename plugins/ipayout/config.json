@@ -1,0 +1,50 @@
+{
+  "_comment": "Neutral team policy \u2014 no company data. Per-repo settings (checks, reviewers) live in each product repo's .ipayout.json. Organization and sign-in app come from the plugin options; project and repositories are chosen by each user per session.",
+  "eligible": {
+    "work_item_types": [
+      "Issue",
+      "User Story",
+      "Product Backlog Item",
+      "Bug"
+    ],
+    "state_category": "Proposed",
+    "require_repo_tag": true
+  },
+  "states": {
+    "active": "auto",
+    "review": "auto"
+  },
+  "review": {
+    "max_fix_cycles": 2
+  },
+  "approvals": {
+    "plan": true,
+    "delivery": true
+  },
+  "protected_branches": [
+    "main",
+    "master",
+    "develop",
+    "release"
+  ],
+  "branch_prefix": "ticket/",
+  "checks": {
+    "timeout_seconds": 900,
+    "output_chars": 6000
+  },
+  "ledger": {
+    "enabled": true,
+    "dir": "changes"
+  },
+  "workspace_root": "~/ipayout-work/{org}",
+  "critic": {
+    "enabled": true
+  },
+  "signin": {
+    "per_session": true,
+    "_note": "The Azure DevOps sign-in lives only in the MCP server process and ends with the Claude session."
+  },
+  "workspace": {
+    "max_files": 400
+  }
+}

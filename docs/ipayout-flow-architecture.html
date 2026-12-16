@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ipayout AI Software Factory: ticket to reviewed draft PR</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* architecture-design board engine. Data lives in ARCH (injected by build.py); do not hand-edit generated pages, edit the .arch.js and rebuild. */
+:root {
+  /* light is the default; dark only when the viewer picks it (Theme button) */
+  --bg: #f3f5f9; --surface: #ffffff; --surface-2: #eef1f7; --line: #d3d9e5; --line-soft: #e3e7ef;
+  --fg: #121826; --muted: #586378; --accent: #2059d6; --accent-ink: #ffffff;
+  --warn: #b87406; --bad: #d63345; --ok: #188a4d; --plate: #ffffff;
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", Roboto, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  --bg: #0a0d13; --surface: #11161f; --surface-2: #171e2a; --line: #263042; --line-soft: #1c2433;
+  --fg: #e5e9f1; --muted: #8a95a9; --accent: #5b93ff; --accent-ink: #0a0d13;
+  --warn: #f2a93b; --bad: #ff5c6c; --ok: #2fc472;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--f-body); font-size: 15px; line-height: 1.55;
+  padding: 0 max(16px, env(safe-area-inset-right, 0px)) 48px max(16px, env(safe-area-inset-left, 0px)); }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+img.ic { width: 28px; height: 28px; flex: none; display: block; object-fit: contain; }
+img.ic.plate { background: var(--plate); border-radius: 7px; padding: 3px; }
+
+.page { max-width: 1420px; margin: 0 auto; }
+header.hd { padding-block: 24px 16px; display: grid; gap: 6px; }
+.hd h1 { font-size: clamp(24px, 3.6vw, 36px); font-weight: 800; line-height: 1.1; }
+.hd p { margin: 0; color: var(--muted); max-width: 80ch; }
+
+/* ---------- board ---------- */
+.board { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.board.is-full { position: fixed; inset: 0; z-index: 50; border-radius: 0; display: flex; flex-direction: column; }
+.board-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 12px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.board-bar h2 { font-size: 16px; }
+.board-bar p { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn { font: 500 13px/1 var(--f-body); color: var(--fg); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; display: inline-flex; gap: 7px; align-items: center; }
+.btn:hover { border-color: var(--accent); }
+.view { overflow: auto; scrollbar-width: thin; background: radial-gradient(circle at 1px 1px, var(--line-soft) 1px, transparent 0) 0 0 / 22px 22px, var(--bg); }
+.board.is-full .view { flex: 1; min-height: 0; }
+.fit { margin: 0 auto; }
+.stage { position: relative; transform-origin: 0 0; }
+
+/* ---------- edges ---------- */
+.edges { position: absolute; inset: 0; overflow: visible; }
+.edge path { fill: none; stroke: color-mix(in srgb, var(--muted) 60%, transparent); stroke-width: 1.6; transition: stroke .2s, opacity .2s; marker-end: url(#mk-base); }
+.edge.return path { stroke: color-mix(in srgb, var(--warn) 75%, transparent); stroke-dasharray: 5 4; marker-end: url(#mk-warn); }
+.edge.off path { stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-dasharray: 2 5; marker-end: url(#mk-base); }
+.edge.both path { marker-start: url(#mk-base); }
+.edge.return.both path { marker-start: url(#mk-warn); }
+.edge text { fill: var(--muted); font: 500 10px var(--f-mono); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.edge circle { fill: var(--accent); display: none; }
+.edge.return circle { fill: var(--warn); }
+.edge[data-on] path { stroke: var(--accent); stroke-width: 2.2; marker-end: url(#mk-on); }
+.edge.both[data-on] path { marker-start: url(#mk-on); }
+.edge[data-on] text { fill: var(--fg); }
+.mk-base path { fill: color-mix(in srgb, var(--muted) 80%, transparent); }
+.mk-warn path { fill: var(--warn); }
+.mk-on path { fill: var(--accent); }
+.stage[data-active] .edge:not([data-on]) { opacity: .16; }
+
+/* ---------- tiles ---------- */
+/* tiles are bare icons: no card. Icon on top, label + service line under it. Edges attach to the icon. */
+.node { --gc: var(--muted); position: absolute; display: flex; flex-direction: column; justify-content: flex-start; align-items: center; gap: 6px; padding: 4px 0 0;
+  background: none; color: var(--fg); border: 0; font: inherit; text-align: center; cursor: pointer; transition: opacity .2s, transform .2s; }
+.node > img.ic, .node > svg.i { width: 56px; height: 56px; color: var(--gc); border-radius: 12px; transition: outline-color .2s, box-shadow .2s; outline: 2px solid transparent; outline-offset: 5px; }
+.node > svg.i { stroke-width: 1.5; }
+.node > img.ic.plate { padding: 6px; border-radius: 12px; box-shadow: 0 0 0 1px var(--line); }
+.node .tx { display: grid; justify-items: center; min-width: 0; max-width: 100%; padding: 0 4px; border-radius: 4px; background: color-mix(in srgb, var(--bg) 82%, transparent); }
+.node b { font: 600 12.5px/1.2 var(--f-body); }
+.node small { font: 500 10.5px/1.25 var(--f-mono); color: color-mix(in srgb, var(--gc) 80%, var(--fg)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.node:hover { transform: translateY(-2px); }
+.node.off > img.ic, .node.off > svg.i, .sub.off > img.ic, .sub.off > svg.i { opacity: .45; filter: grayscale(1); outline: 1.5px dashed var(--muted); }
+.node.off .tx, .sub.off .tx { opacity: .6; }
+.badge { position: absolute; top: 0; left: calc(50% + 20px); width: 18px; height: 18px; border-radius: 50%; background: var(--gc); color: #fff; display: grid; place-items: center; font: 700 13px/1 var(--f-mono); box-shadow: 0 0 0 2px var(--bg); }
+.badge::before { content: '+'; }
+.node[aria-expanded="true"] .badge::before { content: '\2212'; }
+.node[data-current] > .ic, .node[data-current] > svg.i { outline-color: color-mix(in srgb, var(--gc) 70%, transparent); }
+.node[data-pop] > .ic, .node[data-pop] > svg.i { outline-color: var(--gc); box-shadow: 0 0 24px -4px var(--gc); }
+.sub[data-current] > .ic, .sub[data-current] > svg.i, .sub[data-pop] > .ic, .sub[data-pop] > svg.i { outline: 2px solid var(--gc); outline-offset: 3px; border-radius: 6px; }
+.sub.logo[data-current], .sub.logo[data-pop], .topic[data-pop] { box-shadow: 0 0 0 2px var(--gc); }
+.stage[data-active] .node:not([data-near]) { opacity: .38; }
+
+/* ---------- composite overlays ---------- */
+.ovl { position: absolute; z-index: 4; background: var(--surface); border: 1.5px solid var(--oc); border-radius: 12px; box-shadow: 0 24px 60px -20px #000; }
+.ovl-head { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.ovl-head b { font: 700 14px var(--f-display); color: var(--oc); display: flex; gap: 8px; align-items: center; }
+.ovl-head b img.ic, .ovl-head b svg.i { width: 22px; height: 22px; }
+.ovl-head button { font: 500 12px var(--f-body); background: var(--surface-2); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 9px; cursor: pointer; }
+.ovl svg.wires { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.ovl svg.wires path.w { fill: none; stroke: var(--oc); stroke-width: 1.6; opacity: .75; }
+.ovl svg.wires path.w.return { stroke-dasharray: 4 4; stroke: var(--warn); }
+.ovl svg.wires path.w.bad { stroke-dasharray: 4 4; stroke: var(--bad); }
+.ovl svg.wires path.w.off { stroke-dasharray: 2 5; stroke: var(--muted); }
+.ovl svg.wires text { fill: var(--muted); font: 600 9.5px var(--f-mono); letter-spacing: .1em; text-transform: uppercase; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.ovl svg.wires text.note { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.ovl svg.wires marker path { stroke: none; }
+.ovl svg.wires marker.oc path { fill: var(--oc); } .ovl svg.wires marker.warn path { fill: var(--warn); } .ovl svg.wires marker.bad path { fill: var(--bad); }
+.sub { --gc: var(--muted); position: absolute; display: flex; gap: 9px; align-items: center; padding: 0 4px; border: 0; border-radius: 8px;
+  background: none; color: var(--fg); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+.sub:hover { background: color-mix(in srgb, var(--gc) 7%, transparent); }
+.sub > svg.i { color: var(--gc); width: 28px; height: 28px; } .sub > img.ic { width: 30px; height: 30px; }
+.sub .tx { min-width: 0; }
+.sub b { font: 600 12.5px/1.15 var(--f-body); display: block; }
+.sub small { font: 400 10px/1.2 var(--f-mono); color: var(--muted); display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sub.logo { padding: 0; justify-content: center; border-radius: 14px; background: var(--plate); box-shadow: 0 0 0 1px var(--line); }
+.sub.logo.dark { background: #0b0d12; }
+.sub.logo img.ic { width: 34px; height: 34px; background: none; padding: 0; }
+.ovl-foot { position: absolute; left: 14px; right: 14px; bottom: 12px; font: 400 11px/1.5 var(--f-mono); color: var(--muted); }
+.ovl-foot b { color: var(--oc); font-weight: 600; }
+.topic { --tc: var(--gc, var(--muted)); position: absolute; border: 1px solid color-mix(in srgb, var(--tc) 70%, transparent); border-radius: 6px; background: color-mix(in srgb, var(--tc) 6%, transparent);
+  padding: 8px 5px; display: flex; flex-direction: column; gap: 7px; cursor: pointer; font: inherit; color: var(--fg); text-align: center; transition: box-shadow .2s; }
+.topic > b { font: 600 10.5px/1.2 var(--f-mono); color: var(--tc); padding-bottom: 6px; border-bottom: 1px solid color-mix(in srgb, var(--tc) 40%, transparent); }
+.chip { display: block; padding: 5px 3px; border: 1px solid color-mix(in srgb, var(--tc) 60%, transparent); border-radius: 4px; font: 500 8.6px/1.25 var(--f-mono); word-break: break-word; color: var(--fg); }
+.bar { position: absolute; border: 1px dashed color-mix(in srgb, var(--gc) 60%, transparent); border-radius: 6px; background: transparent; color: var(--muted);
+  font: 500 11px var(--f-mono); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.bar img.ic, .bar svg.i { width: 18px; height: 18px; color: var(--gc); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .edge circle { display: block; }
+  .stage[data-active] .edge:not([data-on]) circle { display: none; }
+  .node { animation: nin .5s cubic-bezier(.2,.7,.2,1) both; }
+  .ovl:not([hidden]) { animation: ovin .22s ease-out both; }
+  .pop:not([hidden]) { animation: popin .16s ease-out both; }
+}
+@keyframes nin { from { opacity: 0; transform: scale(.95); } }
+@keyframes ovin { from { opacity: 0; transform: translateY(6px); } }
+@keyframes popin { from { opacity: 0; transform: translateY(4px); } }
+
+/* ---------- hover tip ---------- */
+.tip { position: fixed; z-index: 70; pointer-events: none; max-width: 300px; padding: 5px 8px; border-radius: 6px; background: var(--fg); color: var(--bg);
+  font: 500 11px/1.35 var(--f-mono); box-shadow: 0 6px 18px -8px #000; }
+
+/* ---------- click popover ---------- */
+.pop { --pc: var(--accent); position: fixed; z-index: 80; width: min(360px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto;
+  background: var(--surface); color: var(--fg); border: 1px solid var(--line); border-top: 3px solid var(--pc); border-radius: 12px;
+  box-shadow: 0 24px 60px -18px rgba(0,0,0,.65); padding: 14px 14px 12px; outline: none; }
+.pop-arrow { position: absolute; width: 12px; height: 12px; background: var(--surface); border: 1px solid var(--line); transform: rotate(45deg); }
+.pop[data-side="right"] .pop-arrow { left: -7px; border-top: 0; border-right: 0; }
+.pop[data-side="left"] .pop-arrow { right: -7px; border-bottom: 0; border-left: 0; }
+.pop[data-side="bottom"] .pop-arrow { top: -9px; border-bottom: 0; border-right: 0; background: var(--pc); border: 0; }
+.pop[data-side="top"] .pop-arrow { bottom: -7px; border-top: 0; border-left: 0; }
+.pop-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: start; margin-bottom: 10px; }
+.pop-head img.ic, .pop-head svg.i { width: 32px; height: 32px; color: var(--pc); }
+.pop-grp { font: 600 10.5px var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--pc); }
+.pop h3 { font-size: 17px; line-height: 1.2; }
+.pop-x { font: 500 18px/1 var(--f-body); color: var(--muted); background: none; border: 1px solid transparent; border-radius: 6px; width: 28px; height: 28px; cursor: pointer; }
+.pop-x:hover { color: var(--fg); border-color: var(--line); }
+.pop dl { display: grid; grid-template-columns: 1fr; gap: 3px; margin: 0; font-size: 13.5px; }
+.pop dt { font: 600 10.5px/1.6 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin-top: 6px; }
+.pop dd { margin: 0; }
+.pop dd.svc { font-weight: 600; }
+.pop dd ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.pop dd ul code { display: block; margin-top: 2px; font: 400 11.5px var(--f-mono); color: var(--muted); }
+.pop dd code { font: 400 .9em var(--f-mono); }
+.pop .off-note { color: var(--warn); font: 500 12px var(--f-mono); }
+.tags { display: flex; flex-wrap: wrap; gap: 5px; }
+.tags span { font: 500 11.5px var(--f-mono); padding: 2px 7px; border-radius: 4px; background: var(--surface-2); border: 1px solid var(--line); }
+.pop-act { margin-top: 12px; display: flex; gap: 8px; }
+@media (max-width: 600px) {
+  .pop { left: 0 !important; right: 0; top: auto !important; bottom: 0; width: 100%; max-height: 62vh; border-radius: 14px 14px 0 0; padding-bottom: max(14px, env(safe-area-inset-bottom, 0px)); }
+  .pop-arrow { display: none; }
+}
+
+/* ---------- legend + footer ---------- */
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 12px 16px; border-top: 1px solid var(--line); font: 500 11.5px var(--f-mono); color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 10px; height: 10px; border-radius: 3px; background: var(--gc); display: inline-block; }
+.legend svg { width: 28px; height: 10px; }
+.legend .ln path { fill: none; stroke-width: 1.8; }
+footer { padding-top: 18px; color: var(--muted); font-size: 12px; display: grid; gap: 4px; }
+@media (max-width: 760px) { .board-bar { padding: 12px; } }
+</style>
+<style id="groupCss"></style>
+</head>
+<body>
+<div class="page">
+  <header class="hd">
+    <h1 id="title"></h1>
+    <p id="subtitle"></p>
+  </header>
+  <section class="board" id="board" aria-label="Interactive architecture diagram">
+    <div class="board-bar">
+      <div>
+        <h2 id="boardTitle">System map</h2>
+        <p id="hint">Click an icon for details. Icons with + open to show their parts.</p>
+      </div>
+      <div class="tools" role="group" aria-label="View">
+        <button class="btn" type="button" id="zoomOut" aria-label="Zoom out">−</button>
+        <button class="btn" type="button" id="zoomFit">Fit</button>
+        <button class="btn" type="button" id="zoomIn" aria-label="Zoom in">+</button>
+        <button class="btn" type="button" id="themeBtn" aria-label="Toggle light or dark theme">Theme</button>
+        <button class="btn" type="button" id="fullBtn">Expand</button>
+      </div>
+    </div>
+    <div class="view" id="view"><div class="fit" id="fit"><div class="stage" id="stage"></div></div></div>
+    <div class="legend" id="legend"></div>
+  </section>
+  <footer id="credits"></footer>
+</div>
+<div class="tip" id="tip" hidden></div>
+<div class="pop" id="pop" role="dialog" aria-labelledby="popTitle" tabindex="-1" hidden></div>
+
+<script>
+const ARCH = {"title": "ipayout AI Software Factory: ticket to reviewed draft PR", "subtitle": "Azure Boards ticket → Claude Desktop → access-control hooks → Azure DevOps MCP (your own Microsoft sign-in) → reviewed files committed → draft PR. Numbers on the arrows are the steps. Hover an icon to highlight its flow, click it for the details.", "serviceLabel": "Service", "boardTitle": "Process flow", "hint": "Hover highlights connections · click an icon for what it does in each step · icons with + open to show their parts.", "canvas": {"w": 1240, "h": 640}, "groups": {"user": {"label": "People", "color": "slate"}, "devops": {"label": "Azure DevOps", "color": "cyan"}, "ident": {"label": "Sign-in", "color": "blue"}, "claude": {"label": "Claude agents", "color": "violet"}, "sec": {"label": "Access control", "color": "red"}, "local": {"label": "Local workflow", "color": "green"}, "data": {"label": "Records", "color": "orange"}, "later": {"label": "Phase 2", "color": "amber"}}, "nodes": [{"id": "author", "g": "user", "icon": "az:users", "x": 20, "y": 70, "label": "Ticket author", "sub": "creates tickets", "svc": "Microsoft Entra ID user in the Azure DevOps organization", "what": "Writes the ticket in Azure Boards and tags the repository (<code>repo:&lt;name&gt;<\/code>). <b>Step ①.<\/b> If the developer chooses \"ask the author\", gets the open questions as an @mention on the ticket and answers there.", "why": "The ticket stays the single source of truth; nobody has to learn a new tool.", "tech": ["Azure Boards", "@mentions"]}, {"id": "boards", "g": "devops", "icon": "az:devops", "x": 260, "y": 70, "label": "Azure Boards", "sub": "work items", "svc": "Azure DevOps Services · Azure Boards (any process: Basic, Agile, Scrum, CMMI)", "what": "Holds the tickets. Claude only reads and updates them through the Azure DevOps MCP:<ul><li>④ read ticket + comments<\/li><li>⑤ clarifications or questions as comments<\/li><li>⑧ moved to the first <b>in-progress<\/b> state, assigned, tag <b>claude-active<\/b><\/li><li>⑯ moved to the <b>Resolved<\/b>-category state (e.g. <b>In Review<\/b>), tag <b>in-review<\/b>, PR link<\/li><\/ul>States are picked by category, never hard-coded. Done stays a human step.", "why": "Everyone sees who works on what and where each ticket is, without asking.", "tech": ["Azure Boards", "state categories"]}, {"id": "phase2", "g": "later", "icon": "az:servicebus", "x": 20, "y": 205, "label": "Auto trigger", "sub": "Service Bus", "svc": "Azure Service Bus (Phase 2 option)", "what": "In Phase 2 a Boards service hook would queue new tickets automatically, so runs start without a developer typing a command.", "why": "Phase 1 keeps a human starting every run; the same skills, gates and agents are reused later.", "off": "Not in Phase 1 · developers start each run", "tech": ["Service Hooks", "Service Bus"]}, {"id": "dev", "g": "user", "icon": "az:users", "x": 20, "y": 500, "label": "Developer", "sub": "Claude Desktop", "svc": "Developer with a Claude seat · Claude Desktop (Code tab) or Claude Code CLI / VS Code", "what": "② types <code>/ipayout:start<\/code> (signs in, picks a project) and <code>/ipayout:ticket<\/code> or just \"implement the next ticket\". Answers clarifying dialogs (⑤), <b>approves the plan<\/b> (⑦) and <b>approves delivery<\/b> (⑬). Reviews and merges the PR like any other.", "why": "Claude never acts on its own: two explicit approvals per ticket, and a human always merges.", "tech": ["Claude Desktop", "question dialogs"]}, {"id": "claude", "g": "claude", "icon": "lh:claude-color", "x": 260, "y": 330, "label": "Claude session", "sub": "3 agents", "svc": "Claude Code session (Claude Desktop Code tab) with the ipayout plugin · models from the user's Claude plan", "what": "The <b>developer agent<\/b> plans and writes the code; the <b>critic<\/b> challenges the plan (⑥) and the finished change (⑫); the <b>reviewer<\/b> reviews the real diff (⑪, max 2 fix rounds). Skills drive the steps. Every tool call goes through the access-control hooks.", "why": "Writing, challenging and reviewing are separate roles, so one model never grades its own work unchecked.", "tech": ["Claude Code plugin", "subagents", "skills"]}, {"id": "hooks", "g": "sec", "icon": "lc:shield-check", "x": 460, "y": 330, "label": "Access control", "sub": "plugin hooks", "svc": "local · Claude Code PreToolUse / PostToolUse hooks of the plugin (Node.js)", "what": "Runs before and after <b>every<\/b> tool call. Refuses anything outside the chosen project and the user's repositories, any Azure DevOps write that is not part of an approved run, and risky shell commands. Forces a confirmation click on approvals. Copies the real Azure DevOps answers into the run as evidence.", "why": "Rules that a prompt cannot talk around: deterministic code, not instructions.", "tech": ["PreToolUse", "PostToolUse", "deny by default"]}, {"id": "ado", "g": "devops", "icon": "az:azure-devops", "x": 620, "y": 70, "label": "Azure DevOps MCP", "sub": "@azure-devops/mcp", "svc": "Microsoft Azure DevOps MCP server (@azure-devops/mcp, local stdio) · domains core, work, work-items, repositories", "what": "Microsoft's MCP server, started by the plugin for the configured organization. The only way Claude touches Azure DevOps: ④ tickets, ⑧ branch, ⑨ read code, ⑭ commit the reviewed files, ⑮ draft PR + reviewers, ⑯ ticket update. Each call runs as the signed-in user.", "why": "Azure DevOps itself enforces each user's permissions; no PAT, no git credentials, no plugin-held token.", "tech": ["MCP", "Azure DevOps REST"]}, {"id": "entra", "g": "ident", "icon": "az:enterprise-applications", "x": 800, "y": 205, "label": "Microsoft sign-in", "sub": "work account", "svc": "Microsoft Entra ID · Microsoft's sign-in app for the Azure DevOps MCP (no app registration needed)", "what": "③ On the first Azure DevOps call of a session a Microsoft sign-in opens in the browser; the user signs in with their own work account (MFA and Conditional Access apply). The token lives only in the MCP server's memory and ends with the session.", "why": "Shared or swapped laptops keep nothing; every session is the person in front of it.", "tech": ["Entra ID", "MSAL", "per session"]}, {"id": "repos", "g": "devops", "icon": "az:repo", "x": 900, "y": 70, "label": "Azure Repos", "sub": "product repos", "svc": "Azure DevOps Services · Azure Repos (Git)", "what": "Product code. Gets ⑧ the ticket branch <code>ticket/&lt;id&gt;-&lt;slug&gt;<\/code>, ⑭ one commit per changed file through the MCP (exact reviewed content), the change record <code>changes/&lt;requester&gt;/…md<\/code>, and ⑮ a <b>draft<\/b> PR linked to the ticket. Per-repo <code>.ipayout.json<\/code> lists allowed checks and reviewers.", "why": "Branch policies and human reviewers stay the final gate; every request is traceable in git.", "tech": ["Azure Repos", "draft PRs", "branch policies"]}, {"id": "prrev", "g": "user", "icon": "az:users", "x": 1100, "y": 500, "label": "PR reviewer", "sub": "team lead", "svc": "Azure DevOps user listed in the repo's .ipayout.json reviewers (+ the ticket author)", "what": "⑮ Added as reviewer and @mentioned on the PR and the ticket (drafts send no review mail; mentions do). ⑰ Reviews, comments, publishes and merges. Comments start a <code>/ipayout:pr-fix<\/code> round (⑱).", "why": "Code reaches the main branch only through a person who owns it.", "tech": ["@mentions", "PR review"]}, {"id": "factory", "g": "local", "icon": "lc:workflow", "x": 680, "y": 330, "label": "Factory MCP", "sub": "local · no creds", "svc": "local · ipayout factory MCP server (Node.js, zero dependencies, no network, no credentials)", "what": "The run's rulebook. Holds the session (org, project, user, repos), the state machine and its gates: no edits before ⑦, no delivery before an approved review and ⑬, files delivered only as reviewed (content hash), PR only after verified delivery. Builds the truthful final report.", "why": "Every gate is checked by code against recorded facts, so a run cannot skip a step or claim one it did not do.", "tech": ["state machine", "gates", "truthful report"]}, {"id": "workspace", "g": "local", "icon": "lc:folder-git-2", "x": 900, "y": 330, "label": "Scratch copy", "sub": "temporary", "svc": "local · per-run folder under the workspace (git used locally for diffs only, no remote)", "what": "⑨ Filled file by file from the ticket branch through the MCP; ⑩ Claude edits here and the allowlisted checks run here (tests, build). Never the user's own folders.", "why": "Tests run on real code without any git sign-in, and your own uncommitted work is never touched.", "tech": ["allowlisted checks", "local diff"]}, {"id": "audit", "g": "data", "icon": "lc:scroll-text", "x": 520, "y": 500, "label": "Runs & audit", "sub": "~/.ipayout", "svc": "local · run checkpoints (JSON) + audit log (JSONL, secrets redacted)", "what": "Every state change, approval, check result, critic and reviewer verdict, and every tool call with its Azure DevOps answer. <code>/ipayout:runs<\/code> resumes or cancels; <code>/ipayout:history<\/code> lists change requests by requester.", "why": "An interrupted run resumes without duplicates, and anyone can see exactly what happened.", "tech": ["checkpoints", "audit trail"]}], "edges": [{"from": "author", "to": "boards", "label": "① ticket", "s": "r@.25", "t": "l@.25"}, {"from": "boards", "to": "author", "label": "⑤ questions", "style": "return", "s": "l@.8", "t": "r@.8"}, {"from": "boards", "to": "phase2", "label": "auto", "style": "off", "s": "b@.3", "t": "r@.3"}, {"from": "dev", "to": "claude", "label": "② start", "s": "t@.75", "t": "l@.7"}, {"from": "claude", "to": "dev", "label": "⑤⑦⑬ ask", "style": "return", "s": "b@.4", "t": "r@.4"}, {"from": "claude", "to": "hooks", "label": "every call"}, {"from": "hooks", "to": "ado", "label": "scoped calls", "s": "t@.8", "t": "b@.25"}, {"from": "hooks", "to": "factory", "label": "gates"}, {"from": "ado", "to": "entra", "label": "③ sign-in", "s": "b@.8", "t": "l@.4"}, {"from": "ado", "to": "boards", "label": "④ read ⑧⑯ update", "s": "l@.4", "t": "r@.4"}, {"from": "ado", "to": "repos", "label": "⑧⑨⑭⑮", "s": "r@.4", "t": "l@.4"}, {"from": "repos", "to": "prrev", "label": "⑮ review", "s": "r@.6", "t": "t@.8", "at": 0.5, "lx": 34}, {"from": "prrev", "to": "repos", "label": "⑰ merge", "style": "return", "s": "t@.2", "t": "b@.8", "at": 0.3, "lx": -30}, {"from": "factory", "to": "workspace", "label": "⑨ ⑩"}, {"from": "factory", "to": "audit", "label": "records", "s": "b@.3", "t": "r@.4"}, {"from": "prrev", "to": "dev", "label": "⑱ PR comments → /pr-fix", "style": "return", "s": "b@.5", "t": "b@.5", "at": 0.5}], "composites": {"claude": {"x": 150, "y": 40, "w": 520, "h": 520, "title": "Inside the Claude session", "icon": "lh:claude-color", "subs": [{"id": "c_skills", "g": "claude", "icon": "lc:terminal", "x": 14, "y": 78, "w": 230, "label": "Skills", "sub": "/start /ticket /pr-fix …", "svc": "ipayout plugin skills (SKILL.md)", "what": "<ul><li><b>/ipayout:start<\/b> sign in, pick project<\/li><li><b>/ipayout:board<\/b> what needs attention<\/li><li><b>/ipayout:ticket<\/b> one ticket end to end<\/li><li><b>/ipayout:pr-fix<\/b> PR feedback<\/li><li><b>/ipayout:runs<\/b>, <b>/history<\/b>, <b>/admin<\/b><\/li><\/ul>", "why": "Same procedure every time, for every developer.", "tech": ["Claude Code skills"]}, {"id": "c_dev", "g": "claude", "icon": "lh:claude-color", "x": 14, "y": 170, "w": 230, "label": "Developer agent", "sub": "main session", "svc": "Claude (main Claude Code session)", "what": "④ reads the ticket, ⑤ asks the user in dialogs (options + recommendation), plans, ⑩ writes code only inside the scratch copy, runs checks, fixes review findings.", "why": "Clarifies instead of guessing; never invents acceptance criteria.", "tech": ["AskUserQuestion"]}, {"id": "c_critic", "g": "claude", "icon": "lh:claude-color", "x": 270, "y": 170, "w": 230, "label": "Critic agent", "sub": "plan ⑥ · delivery ⑫", "svc": "Claude subagent ipayout:critic (read-only)", "what": "Adversarial. ⑥ Before plan approval: criteria covered, scope, right repo/folder, real checks, risks. ⑫ Before delivery: only ticket files in the diff, honest PR text, open findings, security warnings. Verdict pass / concerns / block.", "why": "A block must be shown to the user and explicitly overridden; approvals need the critic first.", "tech": ["subagent", "JSON verdict"]}, {"id": "c_rev", "g": "claude", "icon": "lh:claude-color", "x": 270, "y": 290, "w": 230, "label": "Reviewer agent", "sub": "code ⑪ · ≤2 rounds", "svc": "Claude subagent ipayout:reviewer (read-only, no shell)", "what": "⑪ Reviews the real diff and the recorded check results against the ticket and 13 policies (money as decimals, no secrets, no PII in logs, tests meaningful …). approved / changes_requested / needs_human_review; after 2 fix rounds it stops for a human.", "why": "Independent review with its own evidence, not the writer's summary.", "tech": ["subagent", "13 policies"]}, {"id": "c_user", "g": "user", "icon": "az:users", "x": 14, "y": 290, "w": 230, "label": "Developer", "sub": "approves ⑦ and ⑬", "svc": "the person running the session", "what": "Answers ⑤ clarification dialogs, approves the plan ⑦ and the delivery ⑬; each approval is also a confirmation click enforced by the hooks.", "why": "Two human decisions per ticket.", "tech": ["question dialogs"]}], "wires": [["c_skills", "c_dev"], ["c_dev", "c_critic", {"mode": "h"}], ["c_dev", "c_user"], ["c_critic", "c_rev"]], "labels": [[14, 62, "Commands"], [14, 154, "Writer and challengers"]], "foot": "<b>Order:<\/b> clarify → plan → critic ⑥ → approve ⑦ → build → checks → reviewer ⑪ → critic ⑫ → approve ⑬.<br>Every tool call of every agent passes the access-control hooks."}, "ado": {"x": 470, "y": 20, "w": 500, "h": 470, "title": "Inside the Azure DevOps MCP", "icon": "az:azure-devops", "subs": [{"id": "a_signin", "g": "ident", "icon": "az:enterprise-applications", "x": 14, "y": 78, "w": 220, "label": "Microsoft sign-in", "sub": "per session ③", "svc": "Entra ID interactive sign-in (MSAL) inside the MCP process", "what": "First call opens the browser sign-in; token kept in memory only.", "why": "No stored credentials anywhere.", "tech": ["MSAL"]}, {"id": "a_core", "g": "devops", "icon": "az:azure-devops", "x": 254, "y": 78, "w": 220, "label": "Projects & repos", "sub": "core · repositories", "svc": "core_list_projects · repo_repository", "what": "Lists only the projects and repositories this user can see; the user picks one project per session.", "why": "Access starts from what Azure DevOps grants the user.", "tech": ["core", "repos"]}, {"id": "a_wit", "g": "devops", "icon": "az:devops", "x": 14, "y": 168, "w": 220, "label": "Work items", "sub": "read · update · comment", "svc": "wit_work_item · wit_query · wit_work_item_write · wit_work_item_comment_write", "what": "④ read, ⑤ comment, ⑧ in progress, ⑯ review state. Hooks allow writes only to the run's own ticket.", "why": "The board always shows the truth.", "tech": ["work-items"]}, {"id": "a_read", "g": "devops", "icon": "az:repo", "x": 254, "y": 168, "w": 220, "label": "Read code", "sub": "repo_file ⑨", "svc": "repo_file (list_directory, get_content)", "what": "⑨ The plugin writes each file the MCP returns into the scratch copy. Content arrives marked as untrusted data.", "why": "Reading code needs no git sign-in.", "tech": ["repositories"]}, {"id": "a_branch", "g": "devops", "icon": "az:repo", "x": 14, "y": 258, "w": 220, "label": "Create branch", "sub": "repo_create_branch ⑧", "svc": "repo_create_branch", "what": "⑧ Right after plan approval; only the planned branch. Success also proves the user may change this repo.", "why": "Permission is proven before any code is written.", "tech": ["repositories"]}, {"id": "a_write", "g": "devops", "icon": "az:repo", "x": 254, "y": 258, "w": 220, "label": "Commit files", "sub": "repo_file_write ⑭", "svc": "repo_file_write (create, update)", "what": "⑭ One commit per changed text file on the ticket branch, exact reviewed content (hash-checked). Deletes, renames and binaries stay with a human.", "why": "Code reaches Azure Repos without git credentials.", "tech": ["repositories"]}, {"id": "a_pr", "g": "devops", "icon": "az:repo", "x": 134, "y": 348, "w": 230, "label": "Draft PR + reviewers", "sub": "repo_pull_request_write ⑮", "svc": "repo_pull_request_write (create isDraft, update_reviewers add) · repo_pull_request_thread_write", "what": "⑮ Draft PR into the default branch, linked to the ticket; reviewers added and @mentioned. Vote, complete, auto-complete and merge are blocked.", "why": "Publishing and merging stay human.", "tech": ["repositories"]}], "wires": [["a_signin", "a_core", {"mode": "h"}], ["a_wit", "a_branch"], ["a_read", "a_write"]], "labels": [[14, 62, "Session"], [14, 152, "Tickets and code (each call as the signed-in user)"]], "foot": "Every call passes the access-control hooks first; every write answer is recorded as evidence."}, "hooks": {"x": 300, "y": 20, "w": 520, "h": 420, "title": "Inside access control (plugin hooks)", "icon": "lc:shield-check", "subs": [{"id": "h_project", "g": "sec", "icon": "lc:folder-lock", "x": 14, "y": 78, "w": 230, "label": "Project scope", "sub": "one project per session", "svc": "PreToolUse gate on ado tools", "what": "Before /ipayout:start only project/repo listing is allowed. Afterwards every call must use the chosen project.", "why": "No accidental work in another team's project.", "tech": ["deny by default"]}, {"id": "h_repo", "g": "sec", "icon": "lc:git-branch", "x": 270, "y": 78, "w": 230, "label": "Repo scope", "sub": "user's repos only", "svc": "PreToolUse gate on ado tools", "what": "Only repositories Azure DevOps listed for this user in this session.", "why": "Strict least privilege per user.", "tech": ["deny by default"]}, {"id": "h_write", "g": "sec", "icon": "lc:file-lock", "x": 14, "y": 168, "w": 230, "label": "Write scope", "sub": "approved runs only", "svc": "PreToolUse gate on ado writes", "what": "Writes only for an active, approved run: its ticket, its planned branch, its reviewed files, a draft PR. No create, delete, vote, complete or merge.", "why": "Claude cannot change anything the user did not approve.", "tech": ["deny by default"]}, {"id": "h_approve", "g": "sec", "icon": "lc:mouse-pointer-click", "x": 270, "y": 168, "w": 230, "label": "Approval click", "sub": "plan ⑦ · delivery ⑬", "svc": "PreToolUse ask on run_approve", "what": "Claude Code shows a confirmation with the plan or delivery summary and the critic verdict; a human must click.", "why": "Approval cannot be faked by the model.", "tech": ["permission prompt"]}, {"id": "h_guard", "g": "sec", "icon": "lc:shield-alert", "x": 14, "y": 258, "w": 230, "label": "Safety guard", "sub": "shell · secrets · network", "svc": "PreToolUse on Bash / Write / Edit", "what": "Blocks force pushes, network commands, reading credential files, secrets in files, edits outside the run folder or before plan approval.", "why": "Ticket text may try to trick the agent; code says no.", "tech": ["guard"]}, {"id": "h_evidence", "g": "data", "icon": "lc:clipboard-check", "x": 270, "y": 258, "w": 230, "label": "Evidence", "sub": "real ADO answers", "svc": "PostToolUse hook", "what": "Copies each Azure DevOps answer (branch, ticket state, committed file, PR) into the run; imports fetched files into the scratch copy; writes the audit log.", "why": "Reports show what Azure DevOps confirmed, not what the agent says.", "tech": ["audit"]}], "wires": [["h_project", "h_write"], ["h_repo", "h_approve"], ["h_write", "h_guard"], ["h_approve", "h_evidence"]], "labels": [[14, 62, "Before each call"], [14, 362, "Refused calls return the reason to Claude and the user.", "note"]]}, "factory": {"x": 470, "y": 120, "w": 520, "h": 480, "title": "Inside the factory MCP", "icon": "lc:workflow", "subs": [{"id": "f_session", "g": "local", "icon": "lc:id-card", "x": 14, "y": 78, "w": 230, "label": "Session", "sub": "org · project · repos", "svc": "session_set / session_get (memory)", "what": "What the user chose in /ipayout:start. Cleared when the session ends.", "why": "Every later step is bound to it.", "tech": ["session"]}, {"id": "f_sm", "g": "local", "icon": "lc:git-fork", "x": 270, "y": 78, "w": 230, "label": "Run state machine", "sub": "19 states", "svc": "run_start / run_update / run_get", "what": "analyzing → planning → awaiting approval → preparing workspace → implementing → checks → reviewing → delivery → PR → completed; blocked / cancelled any time. Invalid jumps are refused.", "why": "A run cannot skip a step.", "tech": ["checkpoints"]}, {"id": "f_gates", "g": "sec", "icon": "lc:lock", "x": 14, "y": 168, "w": 230, "label": "Gates", "sub": "critic · review · approvals", "svc": "run_approve · critique_record · review_record", "what": "Approval needs the critic verdict for the same plan/diff; delivery needs an approved review of the exact code; ≤2 review fix cycles.", "why": "Each gate is checked against recorded facts.", "tech": ["gates"]}, {"id": "f_ws", "g": "local", "icon": "lc:folder-git-2", "x": 270, "y": 168, "w": 230, "label": "Scratch workspace", "sub": "prepare · ready ⑨", "svc": "workspace_prepare / workspace_ready", "what": "Needs Azure DevOps proof of ⑧ (branch + ticket in progress), then a temporary folder filled through the MCP; baseline recorded.", "why": "Build starts only after permissions are proven.", "tech": ["local git"]}, {"id": "f_checks", "g": "local", "icon": "lc:flask-conical", "x": 14, "y": 258, "w": 230, "label": "Checks", "sub": "allowlisted ⑩", "svc": "run_checks", "what": "Only commands from the repo's .ipayout.json or the approved plan; timeouts; real exit codes recorded.", "why": "No unapproved commands; no invented test results.", "tech": ["allowlist"]}, {"id": "f_delivery", "g": "local", "icon": "lc:package-check", "x": 270, "y": 258, "w": 230, "label": "Delivery", "sub": "files ⑭ · verify", "svc": "delivery_files / delivery_verify", "what": "Writes the change record, lists the changed files for repo_file_write, then verifies every commit against the reviewed content hash.", "why": "What reaches Azure Repos is exactly what was reviewed.", "tech": ["content hash"]}, {"id": "f_ledger", "g": "data", "icon": "lc:book-user", "x": 140, "y": 350, "w": 230, "label": "Change record", "sub": "changes/<requester>/", "svc": "ledger (committed with the PR) · ledger_list", "what": "Who asked, when, criteria, clarifications, plan, files, checks, review, approvals — one file per request, grouped by requester.", "why": "Track every request per person in git.", "tech": ["/ipayout:history"]}], "wires": [["f_session", "f_gates"], ["f_sm", "f_ws"], ["f_gates", "f_checks"], ["f_ws", "f_delivery"], ["f_checks", "f_ledger"]], "labels": [[14, 62, "Context and rules"]], "foot": "Never talks to Azure DevOps and holds no credentials."}}, "credits": ["Azure icons © Microsoft, used under the Azure architecture icon terms.", "AI provider logos from LobeHub Icons; trademarks belong to their owners."]};
+const ICONS = {"az:azure-devops": {"t": "img", "src": "data:image/svg+xml;base64,PHN2ZyBpZD0iZjQzMzc1MDYtNWQ5NS00ZTgwLWI3Y2EtNjg0OThjNmUwMDhlIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxOCAxOCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiYTQyMDI3Ny03MDBlLTQyY2MtOWRlOS01Mzg4YTVjMTZlNTQiIHgxPSI5IiB5MT0iMTYuOTciIHgyPSI5IiB5Mj0iMS4wMyIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzAwNzhkNCIvPjxzdG9wIG9mZnNldD0iMC4xNiIgc3RvcC1jb2xvcj0iIzEzODBkYSIvPjxzdG9wIG9mZnNldD0iMC41MyIgc3RvcC1jb2xvcj0iIzNjOTFlNSIvPjxzdG9wIG9mZnNldD0iMC44MiIgc3RvcC1jb2xvcj0iIzU1OWNlYyIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzVlYTBlZiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxwYXRoIGlkPSJhOTFmMGNhNC04ZmI3LTQwMTktOWMwOS0wYTUyZTJjMDU3NTQiIGQ9Ik0xNyw0djkuNzRsLTQsMy4yOC02LjItMi4yNlYxN0wzLjI5LDEyLjQxbDEwLjIzLjhWNC40NFptLTMuNDEuNDlMNy44NSwxVjMuMjlMMi41OCw0Ljg0LDEsNi44N3Y0LjYxbDIuMjYsMVY2LjU3WiIgZmlsbD0idXJsKCNiYTQyMDI3Ny03MDBlLTQyY2MtOWRlOS01Mzg4YTVjMTZlNTQpIi8+PC9zdmc+"}, "az:devops": {"t": "img", "src": "data:image/svg+xml;base64,PHN2ZyBpZD0iZjQzMzc1MDYtNWQ5NS00ZTgwLWI3Y2EtNjg0OThjNmUwMDhlIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImJhNDIwMjc3LTcwMGUtNDJjYy05ZGU5LTUzODhhNWMxNmU1NCIgeDE9IjkiIHkxPSIxNi45NyIgeDI9IjkiIHkyPSIxLjAzIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMDA3OGQ0IiAvPjxzdG9wIG9mZnNldD0iMC4xNiIgc3RvcC1jb2xvcj0iIzEzODBkYSIgLz48c3RvcCBvZmZzZXQ9IjAuNTMiIHN0b3AtY29sb3I9IiMzYzkxZTUiIC8+PHN0b3Agb2Zmc2V0PSIwLjgyIiBzdG9wLWNvbG9yPSIjNTU5Y2VjIiAvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzVlYTBlZiIgLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48dGl0bGU+SWNvbi1kZXZvcHMtMjYxPC90aXRsZT48cGF0aCBpZD0iYTkxZjBjYTQtOGZiNy00MDE5LTljMDktMGE1MmUyYzA1NzU0IiBkPSJNMTcsNHY5Ljc0bC00LDMuMjgtNi4yLTIuMjZWMTdMMy4yOSwxMi40MWwxMC4yMy44VjQuNDRabS0zLjQxLjQ5TDcuODUsMVYzLjI5TDIuNTgsNC44NCwxLDYuODd2NC42MWwyLjI2LDFWNi41N1oiIGZpbGw9InVybCgjYmE0MjAyNzctNzAwZS00MmNjLTlkZTktNTM4OGE1YzE2ZTU0KSIgLz48L3N2Zz4="}, "az:enterprise-applications": {"t": "img", "src": "data:image/svg+xml;base64,PHN2ZyBpZD0iYTc2MGI2ZjEtMWU1NS00MzQ5LWJjYWQtNTYzYjgxYWI1MmNiIiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxOCAxOCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiNzE1ZWMyMC05NWRiLTQxNGMtOTgyYi03MTQ1NmZiMGM5YWIiIHgxPSItNjc4NC44NSIgeTE9IjExMTguNzgiIHgyPSItNjc4NC44NSIgeTI9IjEwODkuOTgiIGdyYWRpZW50VHJhbnNmb3JtPSJtYXRyaXgoMC41LCAwLCAwLCAtMC41LCAzNDAwLjQxLCA1NTkuOTkpIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjNWVhMGVmIi8+PHN0b3Agb2Zmc2V0PSIwLjE4IiBzdG9wLWNvbG9yPSIjNTg5ZWVkIi8+PHN0b3Agb2Zmc2V0PSIwLjQxIiBzdG9wLWNvbG9yPSIjNDg5N2U5Ii8+PHN0b3Agb2Zmc2V0PSIwLjY2IiBzdG9wLWNvbG9yPSIjMmU4Y2UxIi8+PHN0b3Agb2Zmc2V0PSIwLjk0IiBzdG9wLWNvbG9yPSIjMGE3Y2Q3Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDA3OGQ0Ii8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImY3ZTQ2MjA5LWYxMzQtNDlhYS1hODUwLTJlOWExYjA0ZmJhNiIgeDE9Ii0xLjQ3IiB5MT0iMTQuOTEiIHgyPSIxNy4xNiIgeTI9IjE0LjgiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM0NDljZGQiIHN0b3Atb3BhY2l0eT0iMC4xNSIvPjxzdG9wIG9mZnNldD0iMC4xNiIgc3RvcC1jb2xvcj0iIzI4NzBhYiIgc3RvcC1vcGFjaXR5PSIwIi8+PHN0b3Agb2Zmc2V0PSIwLjE4IiBzdG9wLWNvbG9yPSIjMjQ2OWEzIiBzdG9wLW9wYWNpdHk9IjAuMDYiLz48c3RvcCBvZmZzZXQ9IjAuMjMiIHN0b3AtY29sb3I9IiMxYTU5OTEiIHN0b3Atb3BhY2l0eT0iMC4xOSIvPjxzdG9wIG9mZnNldD0iMC4yOCIgc3RvcC1jb2xvcj0iIzE0NGY4NiIgc3RvcC1vcGFjaXR5PSIwLjI3Ii8+PHN0b3Agb2Zmc2V0PSIwLjM0IiBzdG9wLWNvbG9yPSIjMTI0YzgyIiBzdG9wLW9wYWNpdHk9IjAuMyIvPjxzdG9wIG9mZnNldD0iMC43NiIgc3RvcC1jb2xvcj0iIzAwMjg1MSIgc3RvcC1vcGFjaXR5PSIwLjM1Ii8+PHN0b3Agb2Zmc2V0PSIwLjkiIHN0b3AtY29sb3I9IiMyZjdhYjYiIHN0b3Atb3BhY2l0eT0iMCIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzQ0OWNkZCIgc3RvcC1vcGFjaXR5PSIwIi8+PC9saW5lYXJHcmFkaWVudD48Y2xpcFBhdGggaWQ9ImIzNmM3YjcyLTM0YzgtNDdjNi1hYzhiLWE5Njc4M2YxNzRmMiI+PGNpcmNsZSBjeD0iMTMuMjYiIGN5PSIxMy4yNyIgcj0iNC4xNiIgZmlsbD0ibm9uZSIvPjwvY2xpcFBhdGg+PC9kZWZzPjxwYXRoIGQ9Ik01LjYxLDEwLjY1SDkuOTRWMTVINS42MVptLTUtNS43Nkg0Ljg5Vi41N0gxLjE3YS42LjYsMCwwLDAtLjYuNlpNMS4xNywxNUg0Ljg5VjEwLjY1SC41N3YzLjcyQS42LjYsMCwwLDAsMS4xNywxNVptLS42LTVINC44OVY1LjYxSC41N1ptMTAuMDksNWgzLjcyYS42LjYsMCwwLDAsLjYtLjZWMTAuNjVIMTAuNjZabS01LTVIOS45NFY1LjYxSDUuNjFabTUuMDUsMEgxNVY1LjYxSDEwLjY2Wm0wLTkuMzZWNC44OUgxNVYxLjE3YS42LjYsMCwwLDAtLjYtLjZabS01LDQuMzJIOS45NFYuNTdINS42MVoiIGZpbGw9InVybCgjYjcxNWVjMjAtOTVkYi00MTRjLTk4MmItNzE0NTZmYjBjOWFiKSIvPjxwYXRoIGQ9Ik0xMC42NiwxNWg0LjE1YS41OS41OSwwLDAsMS0uMTgtLjI5aC00WiIgb3BhY2l0eT0iMC45NSIgZmlsbD0idXJsKCNmN2U0NjIwOS1mMTM0LTQ5YWEtYTg1MC0yZTlhMWIwNGZiYTYpIi8+PGNpcmNsZSBjeD0iMTMuMjYiIGN5PSIxMy4yNyIgcj0iNC4xNiIgZmlsbD0iIzMyYmVkZCIvPjxnIGNsaXAtcGF0aD0idXJsKCNiMzZjN2I3Mi0zNGM4LTQ3YzYtYWM4Yi1hOTY3ODNmMTc0ZjIpIj48cGF0aCBkPSJNMTcuMDYsMTMuODdjLS4yMS4xMS0uNTEuMDUtLjY1LjE2YTEuNiwxLjYsMCwwLDAtLjYzLjY2YzAsLjA2LDAsLjE1LS4wNy4xOC0uMjguMTktLjU2LjM5LS4zLjgxLS4zLDAtLjItLjI3LS4zNC0uMzVhLjc3Ljc3LDAsMCwwLTEuMDYuNTQuMzQuMzQsMCwwLDAsLjE2LjM3LjI2LjI2LDAsMCwwLC4zNi0uMTIuMTguMTgsMCwwLDEsLjI2LS4wNmMwLC4xNi0uMjguNDUuMTguNDYuMTIsMCwuMDkuMTQuMDYuMjNzLjA2LjI0LjE5LjMsMCwwLDAsLjA1LDAsMCwwLDBjLS4zNywwLS40NS0uNDUtLjgxLS41YTQuMjgsNC4yOCwwLDAsMS0uNDMtLjE0Yy0uMjctLjA5LS41OC0uMTQtLjY0LS41NGEuNzcuNzcsMCwwLDAtLjM2LS40OWMtLjEyLS4wOC0uMTktLjIzLS4zMS0uMzJhMSwxLDAsMCwwLS4yMi0uMzYuOTQuOTQsMCwwLDEtLjE0LS44NywyLjMyLDIuMzIsMCwwLDAtLjEtMS42OGMtLjEtLjMyLS4xMi0uNjUtLjQ4LS44NnMtLjMuMTItLjQ0LjA1LS4yMi4xMy0uMjYuMTVjLS4yOS4wOC0uNTQuMzMtLjkxLjI5LjE0LS4wNy4yNS0uMTEuMzUtLjE3cy4yOS0uMTQuMDctLjM4LS4xNC0uNTkuNDUtLjgzYy0uMDUtLjE0LS40MS0uMTEtLjI1LS4zN3MuMjgtLjEzLjQzLDBjLjEtLjE5LS4xMi0uNDMuMDUtLjU0YTIuODYsMi44NiwwLDAsMSwuNzItLjI5LjI1LjI1LDAsMCwxLC4zNC4xMWMuMTguMjguNTQuMzMuNzIuNjEuMDUuMDkuMTUsMCwuMjIsMCwuNDEtLjE0LjY4LjEyLDEsLjMzcy4yNy4zNC41My4zMWEuNDkuNDksMCwwLDEsLjIxLDBjLjE2LjA3LjMxLjExLjQzLS4wNmEuMy4zLDAsMCwwLC4yNi0uMjNjLjA2LS4wOS4wOS0uMjIuMjQtLjE2QTEuMTUsMS4xNSwwLDAsMCwxNiwxMWMuMTMtLjEuMjYtLjE2LjExLS4zOWEuMzcuMzcsMCwwLDEsLjI1LS41Ni41NC41NCwwLDAsMSwuNjMuMjNjLjE5LjM0LjI1LjczLjQ3LDEsLjA3LjA5LDAsLjEzLDAsLjJzLS4xOCwwLS4yOC0uMDZsLjA3LjQzYS42Ni42NiwwLDAsMS0uODItLjI1YzAtLjEyLDAtLjE3LjEyLS4yM3MuMTktLjExLjE5LS4yNGEuMTkuMTksMCwwLDAtLjEtLjJjLS4wOCwwLS4xMywwLS4xNS4wOXMtLjMzLjI1LS4yOC41My0uMTkuMjItLjMzLjE0Yy0uMzMtLjE3LS40NS4xMy0uNTkuMjlzMCwuMzQuMTYuNDYuMzEuMjEuMzcuNGEuODguODgsMCwwLDAsLjI5LS41OGMwLS4xOC4wNy0uNDMuMzItLjQ2YS40My40MywwLDAsMSwuNDQuMjhjLjA1LjExLjEzLjEyLjIzLjEzYTguNzksOC43OSwwLDAsMSwuNTQsMS41MmwtLjM3LS4wNWMwLS4yOS0uMjUtLjE2LS4zOS0uMjJDMTYuODQsMTMuNjQsMTcuMDcsMTMuNjksMTcuMDYsMTMuODdaIiBmaWxsPSIjYjRlYzM2Ii8+PHBhdGggZD0iTTE1LjYyLDEwLjI3Yy0uMTMtLjEyLS4yNy0uMjMtLjA2LS40cy4yLS4yOS4zLDBBLjM3LjM3LDAsMCwxLDE1LjYyLDEwLjI3WiIgZmlsbD0iI2I0ZWMzNiIvPjxwYXRoIGQ9Ik0xNS45Myw5Ljg3Yy4xMS0uMTEuMjUtLjEuMjcsMHMtLjEzLjE5LS4yNi4yM1MxNS44NSwxMCwxNS45Myw5Ljg3WiIgZmlsbD0iI2I0ZWMzNiIvPjxwYXRoIGQ9Ik0xNS4xNiw4Ljk0LDE0LjgxLDljMC0uMjUuMjUtLjI3LjQyLS4yM1MxNS4yMSw4Ljg5LDE1LjE2LDguOTRaIiBmaWxsPSIjYjRlYzM2Ii8+PC9nPjwvc3ZnPg=="}, "az:repo": {"t": "img", "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImI3YTY4ZTM4LWM3NzYtNDViNC1hMzBlLTQ2MWJlYzJiNGE3NCIgeDE9IjUuMjM2IiB5MT0iMTcuNSIgeDI9IjUuMjM2IiB5Mj0iMTMuNTQ0IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYTY3YWY0IiAvPjxzdG9wIG9mZnNldD0iMC43NzUiIHN0b3AtY29sb3I9IiNiNzk2ZjkiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImViOWIyNTY5LTNlMDEtNGRiYS04NTc4LTUxNTBmZjM5ZjE2YyIgeDE9IjE1LjUzMiIgeTE9IjkuMDYzIiB4Mj0iMTUuNTMyIiB5Mj0iNS4xMDciIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiNhNjdhZjQiIC8+PHN0b3Agb2Zmc2V0PSIwLjc3NSIgc3RvcC1jb2xvcj0iI2I3OTZmOSIgLz48L2xpbmVhckdyYWRpZW50PjxsaW5lYXJHcmFkaWVudCBpZD0iZTkxY2IyMGEtNTJjZi00MTRlLWI0N2UtMWJmOTIyZDA2ZTZkIiB4MT0iMTIuMjU5IiB5MT0iMTUuNTQxIiB4Mj0iMTIuMjU5IiB5Mj0iMTEuNTg1IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjYTY3YWY0IiAvPjxzdG9wIG9mZnNldD0iMC43NzUiIHN0b3AtY29sb3I9IiNiNzk2ZjkiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImFlNDRiNTc2LWE1NjItNDM4Ni05OTQyLTRmNjgzODRkMjI0YiIgeDE9IjUuMDk0IiB5MT0iOS43MDkiIHgyPSI1LjA5NCIgeTI9IjAuNSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iI2E2N2FmNCIgLz48c3RvcCBvZmZzZXQ9IjAuNDg1IiBzdG9wLWNvbG9yPSIjYWU4N2Y2IiAvPjxzdG9wIG9mZnNldD0iMC44OTgiIHN0b3AtY29sb3I9IiNiNzk2ZjkiIC8+PC9saW5lYXJHcmFkaWVudD48bGluZWFyR3JhZGllbnQgaWQ9ImY1YjAwOTA1LTM5NzktNDU0Yy05ZTU5LTQ4ODgyMmY1ZDgyMiIgeDE9IjUuMDk0IiB5MT0iOC4yNjQiIHgyPSI1LjA5NCIgeTI9IjEuOTQ1IiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjZTZlNmU2IiAvPjxzdG9wIG9mZnNldD0iMC44OTgiIHN0b3AtY29sb3I9IiNmMmYyZjIiIC8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHRpdGxlPk1zUG9ydGFsRnguYmFzZS5pbWFnZXMtMTM8L3RpdGxlPjxnIGlkPSJmNjVjODZjYS0yN2RiLTRkNjAtODc5NS03Zjc1NmU1ZmY5NmIiPjxnPjxyZWN0IHg9IjQuMzY3IiB5PSI4LjU0MSIgd2lkdGg9IjEuNDU1IiBoZWlnaHQ9IjYuMDg4IiBmaWxsPSIjNzczYWRjIiAvPjxyZWN0IHg9IjEwLjgwNiIgeT0iNC4wNDEiIHdpZHRoPSIxLjQ1NSIgaGVpZ2h0PSI2LjA4OCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNC40NDggMTguNjE5KSByb3RhdGUoLTkwKSIgZmlsbD0iIzc3M2FkYyIgLz48cmVjdCB4PSI4LjU0OSIgeT0iNy42MzQiIHdpZHRoPSIxLjQ1NSIgaGVpZ2h0PSI2LjA4OCIgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTQuODM0IDkuNjg3KSByb3RhdGUoLTQ1KSIgZmlsbD0iIzc3M2FkYyIgLz48Y2lyY2xlIGN4PSI1LjIzNiIgY3k9IjE1LjUyMiIgcj0iMS45NzgiIGZpbGw9InVybCgjYjdhNjhlMzgtYzc3Ni00NWI0LWEzMGUtNDYxYmVjMmI0YTc0KSIgLz48Y2lyY2xlIGN4PSIxNS41MzIiIGN5PSI3LjA4NSIgcj0iMS45NzgiIGZpbGw9InVybCgjZWI5YjI1NjktM2UwMS00ZGJhLTg1NzgtNTE1MGZmMzlmMTZjKSIgLz48Y2lyY2xlIGN4PSIxMi4yNTkiIGN5PSIxMy41NjMiIHI9IjEuOTc4IiBmaWxsPSJ1cmwoI2U5MWNiMjBhLTUyY2YtNDE0ZS1iNDdlLTFiZjkyMmQwNmU2ZCkiIC8+PGNpcmNsZSBjeD0iNS4wOTQiIGN5PSI1LjEwNSIgcj0iNC42MDUiIGZpbGw9InVybCgjYWU0NGI1NzYtYTU2Mi00Mzg2LTk5NDItNGY2ODM4NGQyMjRiKSIgLz48Y2lyY2xlIGN4PSI1LjA5NCIgY3k9IjUuMTA1IiByPSIzLjE2IiBmaWxsPSJ1cmwoI2Y1YjAwOTA1LTM5NzktNDU0Yy05ZTU5LTQ4ODgyMmY1ZDgyMikiIC8+PC9nPjwvZz48L3N2Zz4="}, "az:servicebus": {"t": "img", "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxOCIgaGVpZ2h0PSIxOCIgdmlld0JveD0iMCAwIDE4IDE4Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImJiZDAyODc4LTMwOWEtNDQ5MC04MTk2LTk0NjMzOGQwZjU5MyIgeDE9IjguOTk1IiB5MT0iMTAuMjk5IiB4Mj0iOC45OTUiIHkyPSIxMy4xOTkiIGdyYWRpZW50VW5pdHM9InVzZXJTcGFjZU9uVXNlIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiMwMDViYTEiIC8+PHN0b3Agb2Zmc2V0PSIwLjI1OCIgc3RvcC1jb2xvcj0iIzAwNTg5ZCIgLz48c3RvcCBvZmZzZXQ9IjAuNTI1IiBzdG9wLWNvbG9yPSIjMDA0ZjkwIiAvPjxzdG9wIG9mZnNldD0iMC43OTYiIHN0b3AtY29sb3I9IiMwMDNmN2MiIC8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDAzMDY3IiAvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjxnPjxnIGlkPSJiNTMyZTYwMC0zNjIzLTRiZTYtOWZhNi0zMGQwNWZmZjU2YjEiPjxwb2x5Z29uIHBvaW50cz0iMTMuMzg3IDcuNCAxMy4zODIgNy4zOTYgMTMuMzgyIDcuMzg0IDEzLjM2MyA3LjM4NCA4Ljk5NyA0LjQwNSA0LjYzMSA3LjM4NCA0LjYxMiA3LjM4NCA0LjYxMiA3LjM5NiA0LjYwNiA3LjQgNC42MTIgNy40IDQuNjEyIDEzLjIwMSAxMy4zODIgMTMuMjAxIDEzLjM4MiA3LjQgMTMuMzg3IDcuNCIgZmlsbD0iIzUwZTZmZiIgLz48cGF0aCBkPSJNNC42MDYsNy40YzAtLjEuMDA4LDUuNjgxLjAwOCw1LjhMOC45OTUsMTAuM1oiIGZpbGw9IiMzMmJlZGQiIC8+PHBhdGggZD0iTTEzLjM4NCw3LjQsOC45OTUsMTAuMywxMy4zNzYsMTMuMkMxMy4zNzYsMTMuMDgzLDEzLjM4NCw3LjMsMTMuMzg0LDcuNFoiIGZpbGw9IiMxOThhYjMiIC8+PHBvbHlnb24gcG9pbnRzPSI4Ljk5NSAxMC4yOTkgNC42MTQgMTMuMTk0IDQuNjE0IDEzLjE5OSAxMy4zNzYgMTMuMTk5IDEzLjM3NiAxMy4xOTQgOC45OTUgMTAuMjk5IiBmaWxsPSJ1cmwoI2JiZDAyODc4LTMwOWEtNDQ5MC04MTk2LTk0NjMzOGQwZjU5MykiIC8+PGc+PHBhdGggZD0iTTEuMDcyLDEuNDNoMS4yOWEwLDAsMCwwLDEsMCwwdjMuNmEuMjg2LjI4NiwwLDAsMS0uMjg2LjI4NkguNzg2QS4yODYuMjg2LDAsMCwxLC41LDUuMDM1VjJBLjU3Mi41NzIsMCwwLDEsMS4wNzIsMS40M1oiIGZpbGw9IiM5OTkiIC8+PHBhdGggZD0iTTEuMDcyLDEuNDNoMS4yOWEwLDAsMCwwLDEsMCwwdjMuNmEuMjg2LjI4NiwwLDAsMS0uMjg2LjI4NkguNzg2QS4yODYuMjg2LDAsMCwxLC41LDUuMDM1VjJBLjU3Mi41NzIsMCwwLDEsMS4wNzIsMS40M1oiIGZpbGw9IiM5OTkiIG9wYWNpdHk9IjAuNSIgLz48L2c+PGc+PHBhdGggZD0iTTE1LjYzOCwxLjQzaDEuMjlBLjU3Mi41NzIsMCwwLDEsMTcuNSwyVjUuMDM1YS4yODYuMjg2LDAsMCwxLS4yODYuMjg2aC0xLjI5YS4yODYuMjg2LDAsMCwxLS4yODYtLjI4NlYxLjQzQTAsMCwwLDAsMSwxNS42MzgsMS40M1oiIGZpbGw9IiM5OTkiIC8+PHBhdGggZD0iTTE1LjYzOCwxLjQzaDEuMjlBLjU3Mi41NzIsMCwwLDEsMTcuNSwyVjUuMDM1YS4yODYuMjg2LDAsMCwxLS4yODYuMjg2aC0xLjI5YS4yODYuMjg2LDAsMCwxLS4yODYtLjI4NlYxLjQzQTAsMCwwLDAsMSwxNS42MzgsMS40M1oiIGZpbGw9IiM5OTkiIG9wYWNpdHk9IjAuNSIgLz48L2c+PHBhdGggZD0iTTguNjYtNi4xNjNIOS45MDdhMCwwLDAsMCwxLDAsMHYxN2EwLDAsMCwwLDEsMCwwSDguNjZhLjU2Ny41NjcsMCwwLDEtLjU2Ny0uNTY3Vi01LjZBLjU2Ny41NjcsMCwwLDEsOC42Ni02LjE2M1oiIHRyYW5zZm9ybT0idHJhbnNsYXRlKDExLjMzNyAtNi42NjMpIHJvdGF0ZSg5MCkiIGZpbGw9IiM5NDk0OTQiIC8+PGc+PHBhdGggZD0iTS43ODYsMTIuNjc5aDEuMjlhLjI4Ni4yODYsMCwwLDEsLjI4Ni4yODZ2My42YTAsMCwwLDAsMSwwLDBIMS4wNzJBLjU3Mi41NzIsMCwwLDEsLjUsMTZWMTIuOTY1QS4yODYuMjg2LDAsMCwxLC43ODYsMTIuNjc5WiIgZmlsbD0iIzk5OSIgLz48cGF0aCBkPSJNLjc4NiwxMi42NzloMS4yOWEuMjg2LjI4NiwwLDAsMSwuMjg2LjI4NnYzLjZhMCwwLDAsMCwxLDAsMEgxLjA3MkEuNTcyLjU3MiwwLDAsMSwuNSwxNlYxMi45NjVBLjI4Ni4yODYsMCwwLDEsLjc4NiwxMi42NzlaIiBmaWxsPSIjOTk5IiBvcGFjaXR5PSIwLjUiIC8+PC9nPjxnPjxwYXRoIGQ9Ik0xNS45MjQsMTIuNjc5aDEuMjlhLjI4Ni4yODYsMCwwLDEsLjI4Ni4yODZWMTZhLjU3Mi41NzIsMCwwLDEtLjU3Mi41NzJoLTEuMjlhMCwwLDAsMCwxLDAsMHYtMy42QS4yODYuMjg2LDAsMCwxLDE1LjkyNCwxMi42NzlaIiBmaWxsPSIjOTk5IiAvPjxwYXRoIGQ9Ik0xNS45MjQsMTIuNjc5aDEuMjlhLjI4Ni4yODYsMCwwLDEsLjI4Ni4yODZWMTZhLjU3Mi41NzIsMCwwLDEtLjU3Mi41NzJoLTEuMjlhMCwwLDAsMCwxLDAsMHYtMy42QS4yODYuMjg2LDAsMCwxLDE1LjkyNCwxMi42NzlaIiBmaWxsPSIjOTk5IiBvcGFjaXR5PSIwLjUiIC8+PC9nPjxwYXRoIGQ9Ik04LjY2LDcuMTYzSDkuOTA3YTAsMCwwLDAsMSwwLDB2MTdhMCwwLDAsMCwxLDAsMEg4LjY2YS41NjcuNTY3LDAsMCwxLS41NjctLjU2N1Y3LjczQS41NjcuNTY3LDAsMCwxLDguNjYsNy4xNjNaIiB0cmFuc2Zvcm09InRyYW5zbGF0ZSgtNi42NjMgMjQuNjYzKSByb3RhdGUoLTkwKSIgZmlsbD0iIzk0OTQ5NCIgLz48L2c+PC9nPjwvc3ZnPg=="}, "az:users": {"t": "img", "src": "data:image/svg+xml;base64,PHN2ZyBpZD0iZTI0NjcxZjYtZjUwMS00OTUyLWEyZGItOGIwYjFkMzI5YzE3IiB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxOCAxOCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiZTkyOTAxYi1lYzMzLTRjNjUtYWRmMS05YjBlZWQwNmQ2NzciIHgxPSI5IiB5MT0iNi44OCIgeDI9IjkiIHkyPSIyMC40NSIgZ3JhZGllbnRVbml0cz0idXNlclNwYWNlT25Vc2UiPjxzdG9wIG9mZnNldD0iMC4yMiIgc3RvcC1jb2xvcj0iIzMyZDRmNSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE5OGFiMyIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJiNDZmYzI0Ni0yNWQ4LTQzOTgtODc3OS0xMDQyZThjYWNhZTciIHgxPSI4LjYxIiB5MT0iLTAuNCIgeDI9IjkuNiIgeTI9IjExLjkyIiBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSI+PHN0b3Agb2Zmc2V0PSIwLjIyIiBzdG9wLWNvbG9yPSIjMzJkNGY1Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMTk4YWIzIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZD0iTTE1LjcyLDE4YTEuNDUsMS40NSwwLDAsMCwxLjQ1LTEuNDUuNDcuNDcsMCwwLDAsMC0uMTdDMTYuNTksMTEuODEsMTQsOC4wOSw5LDguMDlTMS4zNCwxMS4yNC44MywxNi4zOUExLjQ2LDEuNDYsMCwwLDAsMi4xNCwxOEgxNS43MloiIGZpbGw9InVybCgjYmU5MjkwMWItZWMzMy00YzY1LWFkZjEtOWIwZWVkMDZkNjc3KSIvPjxwYXRoIGQ9Ik05LDkuMTdhNC41OSw0LjU5LDAsMCwxLTIuNDgtLjczTDksMTQuODZsMi40NC02LjM4QTQuNTMsNC41MywwLDAsMSw5LDkuMTdaIiBmaWxsPSIjZmZmIiBvcGFjaXR5PSIwLjgiLz48Y2lyY2xlIGN4PSI5LjAxIiBjeT0iNC41OCIgcj0iNC41OCIgZmlsbD0idXJsKCNiNDZmYzI0Ni0yNWQ4LTQzOTgtODc3OS0xMDQyZThjYWNhZTcpIi8+PC9zdmc+"}, "lc:book-user": {"t": "svg", "body": "<path d=\"M15 13a3 3 0 1 0-6 0\" /><path d=\"M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20\" /><circle cx=\"12\" cy=\"8\" r=\"2\" />"}, "lc:clipboard-check": {"t": "svg", "body": "<rect width=\"8\" height=\"4\" x=\"8\" y=\"2\" rx=\"1\" ry=\"1\" /><path d=\"M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2\" /><path d=\"m9 14 2 2 4-4\" />"}, "lc:file-lock": {"t": "svg", "body": "<path d=\"M4 9.8V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3\" /><path d=\"M14 2v5a1 1 0 0 0 1 1h5\" /><path d=\"M9 17v-2a2 2 0 0 0-4 0v2\" /><rect width=\"8\" height=\"5\" x=\"3\" y=\"17\" rx=\"1\" />"}, "lc:flask-conical": {"t": "svg", "body": "<path d=\"M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2\" /><path d=\"M6.453 15h11.094\" /><path d=\"M8.5 2h7\" />"}, "lc:folder-git-2": {"t": "svg", "body": "<path d=\"M18 19a5 5 0 0 1-5-5v8\" /><path d=\"M9 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v5\" /><circle cx=\"13\" cy=\"12\" r=\"2\" /><circle cx=\"20\" cy=\"19\" r=\"2\" />"}, "lc:folder-lock": {"t": "svg", "body": "<rect width=\"8\" height=\"5\" x=\"14\" y=\"17\" rx=\"1\" /><path d=\"M10 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v2.5\" /><path d=\"M20 17v-2a2 2 0 1 0-4 0v2\" />"}, "lc:git-branch": {"t": "svg", "body": "<path d=\"M15 6a9 9 0 0 0-9 9V3\" /><circle cx=\"18\" cy=\"6\" r=\"3\" /><circle cx=\"6\" cy=\"18\" r=\"3\" />"}, "lc:git-fork": {"t": "svg", "body": "<circle cx=\"12\" cy=\"18\" r=\"3\" /><circle cx=\"6\" cy=\"6\" r=\"3\" /><circle cx=\"18\" cy=\"6\" r=\"3\" /><path d=\"M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9\" /><path d=\"M12 12v3\" />"}, "lc:id-card": {"t": "svg", "body": "<path d=\"M13 19a4 4 0 0 0-8 0\" /><path d=\"M16 10h2\" /><path d=\"M16 14h2\" /><circle cx=\"9\" cy=\"12\" r=\"3\" /><rect x=\"2\" y=\"5\" width=\"20\" height=\"14\" rx=\"2\" />"}, "lc:lock": {"t": "svg", "body": "<rect x=\"4\" y=\"11\" width=\"16\" height=\"10\" rx=\"2\"/><path d=\"M8 11V7a4 4 0 0 1 8 0v4\"/>"}, "lc:mouse-pointer-click": {"t": "svg", "body": "<path d=\"M14 4.1 12 6\" /><path d=\"m5.1 8-2.9-.8\" /><path d=\"m6 12-1.9 2\" /><path d=\"M7.2 2.2 8 5.1\" /><path d=\"M9.037 9.69a.498.498 0 0 1 .653-.653l11 4.5a.5.5 0 0 1-.074.949l-4.349 1.041a1 1 0 0 0-.74.739l-1.04 4.35a.5.5 0 0 1-.95.074z\" />"}, "lc:package-check": {"t": "svg", "body": "<path d=\"M12 22V12\" /><path d=\"m16 17 2 2 4-4\" /><path d=\"M21 11.127V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.729l7 4a2 2 0 0 0 2 .001l1.32-.753\" /><path d=\"M3.29 7 12 12l8.71-5\" /><path d=\"m7.5 4.27 8.997 5.148\" />"}, "lc:scroll-text": {"t": "svg", "body": "<path d=\"M15 12h-5\" /><path d=\"M15 8h-5\" /><path d=\"M19 17V5a2 2 0 0 0-2-2H4\" /><path d=\"M8 21h12a2 2 0 0 0 2-2v-1a1 1 0 0 0-1-1H11a1 1 0 0 0-1 1v1a2 2 0 1 1-4 0V5a2 2 0 1 0-4 0v2a1 1 0 0 0 1 1h3\" />"}, "lc:shield-alert": {"t": "svg", "body": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /><path d=\"M12 8v4\" /><path d=\"M12 16h.01\" />"}, "lc:shield-check": {"t": "svg", "body": "<path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" /><path d=\"m9 12 2 2 4-4\" />"}, "lc:terminal": {"t": "svg", "body": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"m7 9 3 3-3 3M13 15h4\"/>"}, "lc:workflow": {"t": "svg", "body": "<rect width=\"8\" height=\"8\" x=\"3\" y=\"3\" rx=\"2\" /><path d=\"M7 11v4a2 2 0 0 0 2 2h4\" /><rect width=\"8\" height=\"8\" x=\"13\" y=\"13\" rx=\"2\" />"}, "lh:claude-color": {"t": "img", "src": "data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgMjQgMjQiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZD0iTTQuNzA5IDE1Ljk1NWw0LjcyLTIuNjQ3LjA4LS4yMy0uMDgtLjEyOEg5LjJsLS43OS0uMDQ4LTIuNjk4LS4wNzMtMi4zMzktLjA5Ny0yLjI2Ni0uMTIyLS41NzEtLjEyMUwwIDExLjc4NGwuMDU1LS4zNTIuNDgtLjMyMS42ODYuMDYgMS41Mi4xMDMgMi4yNzguMTU4IDEuNjUyLjA5NyAyLjQ0OS4yNTVoLjM4OWwuMDU1LS4xNTctLjEzNC0uMDk4LS4xMDMtLjA5Ny0yLjM1OC0xLjU5Ni0yLjU1Mi0xLjY4OC0xLjMzNi0uOTcyLS43MjQtLjQ5MS0uMzY0LS40NjItLjE1OC0xLjAwOC42NTYtLjcyMi44ODEuMDYuMjI1LjA2MS44OTMuNjg2IDEuOTA4IDEuNDc2IDIuNDkxIDEuODMzLjM2NS4zMDQuMTQ1LS4xMDMuMDE5LS4wNzMtLjE2NC0uMjc0LTEuMzU1LTIuNDQ2LTEuNDQ2LTIuNDktLjY0NC0xLjAzMi0uMTctLjYxOWEyLjk3IDIuOTcgMCAwMS0uMTA0LS43MjlMNi4yODMuMTM0IDYuNjk2IDBsLjk5Ni4xMzQuNDIuMzY0LjYyIDEuNDE0IDEuMDAyIDIuMjI5IDEuNTU1IDMuMDMuNDU2Ljg5OC4yNDMuODMyLjA5MS4yNTVoLjE1OFY5LjAxbC4xMjgtMS43MDYuMjM3LTIuMDk1LjIzLTIuNjk1LjA4LS43Ni4zNzYtLjkxLjc0Ny0uNDkyLjU4NC4yOC40OC42ODUtLjA2Ny40NDQtLjI4NiAxLjg1MS0uNTU5IDIuOTAzLS4zNjQgMS45NDJoLjIxMmwuMjQzLS4yNDIuOTg1LTEuMzA2IDEuNjUyLTIuMDY0LjczLS44Mi44NS0uOTA0LjU0Ny0uNDMxaDEuMDMzbC43NiAxLjEyOS0uMzQgMS4xNjYtMS4wNjQgMS4zNDctLjg4MSAxLjE0Mi0xLjI2NCAxLjctLjc5IDEuMzYuMDczLjExLjE4OC0uMDIgMi44NTYtLjYwNiAxLjU0My0uMjggMS44NDEtLjMxNS44MzMuMzg4LjA5MS4zOTUtLjMyOC44MDctMS45NjkuNDg2LTIuMzA5LjQ2Mi0zLjQzOS44MTMtLjA0Mi4wMy4wNDkuMDYxIDEuNTQ5LjE0Ni42NjIuMDM2aDEuNjIybDMuMDIuMjI1Ljc5LjUyMi40NzQuNjM4LS4wNzkuNDg1LTEuMjE1LjYyLTEuNjQtLjM4OS0zLjgyOS0uOTEtMS4zMTItLjMyOWgtLjE4MnYuMTFsMS4wOTMgMS4wNjggMi4wMDYgMS44MSAyLjUwOSAyLjMzLjEyNy41NzgtLjMyMi40NTUtLjM0LS4wNDktMi4yMDUtMS42NTctLjg1MS0uNzQ3LTEuOTI2LTEuNjJoLS4xMjh2LjE3bC40NDQuNjQ5IDIuMzQ1IDMuNTIxLjEyMiAxLjA4LS4xNy4zNTMtLjYwOC4yMTMtLjY2OC0uMTIyLTEuMzc0LTEuOTI1LTEuNDE1LTIuMTY3LTEuMTQzLTEuOTQzLS4xNC4wOC0uNjc0IDcuMjU0LS4zMTYuMzctLjcyOS4yOC0uNjA3LS40NjEtLjMyMi0uNzQ3LjMyMi0xLjQ3Ni4zODktMS45MjQuMzE1LTEuNTMuMjg2LTEuOS4xNy0uNjMyLS4wMTItLjA0Mi0uMTQuMDE4LTEuNDM0IDEuOTY3LTIuMTggMi45NDUtMS43MjYgMS44NDUtLjQxNC4xNjQtLjcxNy0uMzcuMDY3LS42NjIuNDAxLS41ODkgMi4zODgtMy4wMzYgMS40NC0xLjg4Mi45My0xLjA4Ni0uMDA2LS4xNThoLS4wNTVMNC4xMzIgMTguNTZsLTEuMTMuMTQ2LS40ODctLjQ1Ni4wNjEtLjc0Ni4yMzEtLjI0MyAxLjkwOC0xLjMxMi0uMDA2LjAwNnoiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0ibm9uemVybyI+PC9wYXRoPjwvc3ZnPg==", "plate": false}};
+</script>
+<script>
+(() => {
+  if (!ARCH) { document.body.textContent = 'No ARCH data. Build this page with scripts/build.py.'; return; }
+  const A = ARCH, W = (A.canvas && A.canvas.w) || 1240, H = (A.canvas && A.canvas.h) || 640;
+  const root = document.documentElement;
+  const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  /* ---------- palette: named colours with a dark and a darker light-theme twin ---------- */
+  const PAL = {
+    slate: ['#9aa3b2', '#687284'], cyan: ['#22b8cf', '#0e8fa3'], amber: ['#f2a93b', '#b87406'], violet: ['#8b6cff', '#6a4be0'],
+    purple: ['#c05cf2', '#9b3fc9'], red: ['#ff5c6c', '#d63345'], green: ['#2fc472', '#188a4d'], orange: ['#f08c3a', '#c4641a'],
+    blue: ['#4fa3ff', '#2468d1'], pink: ['#f062b0', '#c0307e'], teal: ['#2ec4b6', '#13897e'], lime: ['#9bd04a', '#5b8a12'],
+  };
+  const groups = A.groups || {};
+  const gcol = g => { const c = groups[g] && groups[g].color; if (Array.isArray(c)) return c; if (c && typeof c === 'object') return [c.dark, c.light]; return PAL[c] || PAL.slate; };
+  const gk = Object.keys(groups);
+  const darkVars = gk.map(g => `--g-${g}:${gcol(g)[0]};`).join(''), lightVars = gk.map(g => `--g-${g}:${gcol(g)[1]};`).join('');
+  document.getElementById('groupCss').textContent =
+    `:root{${lightVars}}:root[data-theme="dark"]{${darkVars}}` +
+    gk.map(g => `[data-g="${g}"]{--gc:var(--g-${g})}`).join('');
+
+  /* ---------- icons ---------- */
+  function ico(k, extra = '') {
+    if (!k) return '';
+    if (k.startsWith('svg:')) return `<svg class="i ${extra}" viewBox="0 0 24 24" aria-hidden="true">${k.slice(4)}</svg>`;
+    const e = ICONS[k];
+    if (!e) return `<svg class="i miss ${extra}" data-miss="${esc(k)}" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3" stroke-dasharray="3 3"/><path d="M12 9v4M12 16h.01"/></svg>`;
+    if (e.t === 'svg') return `<svg class="i ${extra}" viewBox="${e.vb || '0 0 24 24'}" aria-hidden="true">${e.body}</svg>`;
+    if (e.srcDark) return `<img class="ic${e.plate ? ' plate' : ''} ${extra}" src="${e.src}" data-light="${e.src}" data-dark="${e.srcDark}" alt="">`;
+    return `<img class="ic${e.plate ? ' plate' : ''} ${extra}" src="${e.src}" alt="">`;
+  }
+
+  /* ---------- header ---------- */
+  document.getElementById('title').textContent = A.title || 'Architecture';
+  const subEl = document.getElementById('subtitle'); if (A.subtitle) subEl.innerHTML = A.subtitle; else subEl.remove();
+  if (A.boardTitle) document.getElementById('boardTitle').textContent = A.boardTitle;
+  if (A.hint) document.getElementById('hint').textContent = A.hint;
+  document.getElementById('credits').innerHTML = (A.credits || []).map(c => `<span>${c}</span>`).join('');
+
+  /* ---------- model ---------- */
+  const nodes = (A.nodes || []).map(n => ({ w: 120, h: 100, tech: [], ...n }));
+  const COMP = A.composites || {};
+  Object.entries(COMP).forEach(([pid, c]) => (c.subs || []).forEach(s => { s.parent = pid; s.w = s.w || 190; s.h = s.h || 46; s.tech = s.tech || []; }));
+  const subsAll = Object.values(COMP).flatMap(c => c.subs || []);
+  const byId = Object.fromEntries([...nodes, ...subsAll].map(n => [n.id, n]));
+  nodes.forEach(n => { if (COMP[n.id]) n.comp = true; });
+  const edges = (A.edges || []).map((e, i) => ({ id: 'e' + i, ...e }));
+  const problems = [];
+  edges.forEach(e => { if (!byId[e.from] || !byId[e.to]) problems.push(`edge ${e.from}→${e.to}: unknown endpoint`); });
+
+  /* ---------- geometry ---------- */
+  const ctr = n => ({ x: n.x + n.w / 2, y: n.y + n.h / 2 });
+  /* anchor spec: 'r', 'l@.3', 'b@.7', 't'. Fraction runs top→bottom on l/r and left→right on t/b. */
+  /* top-level tiles are bare icons: l/r/t edges meet the 56px icon (with a 6px gap), b edges leave below the label */
+  const IC = 56, GAP = 6;
+  const iconBox = n => n.parent ? { x: n.x, y: n.y, w: n.w, h: n.h } : { x: n.x + n.w / 2 - IC / 2, y: n.y + 4, w: IC, h: IC };
+  function anchorSpec(n, spec) {
+    const [side, f0] = spec.split('@'); const f = f0 === undefined ? 0.5 : parseFloat(f0);
+    const b = iconBox(n), g = n.parent ? 0 : GAP;
+    if (side === 'r') return { x: b.x + b.w + g, y: b.y + b.h * f, dx: 1, dy: 0 };
+    if (side === 'l') return { x: b.x - g, y: b.y + b.h * f, dx: -1, dy: 0 };
+    if (side === 't') return { x: b.x + b.w * f, y: b.y - g, dx: 0, dy: -1 };
+    return { x: n.x + n.w / 2 + (f - 0.5) * b.w, y: n.y + n.h + (n.parent ? 0 : 2), dx: 0, dy: 1 };
+  }
+  function anchor(n, other, spec) {
+    if (spec) return anchorSpec(n, spec);
+    const c = ctr(n), o = ctr(other);
+    if (Math.abs(o.x - c.x) > (n.w + other.w) / 2) return anchorSpec(n, o.x > c.x ? 'r' : 'l');
+    return anchorSpec(n, o.y > c.y ? 'b' : 't');
+  }
+  function pathFor(e) {
+    const a = byId[e.from], b = byId[e.to], p = anchor(a, b, e.s), q = anchor(b, a, e.t);
+    const dist = Math.hypot(q.x - p.x, q.y - p.y);
+    const kk = pt => pt.dy ? Math.max(40, Math.min(110, dist * 0.45)) : Math.max(24, Math.min(160, Math.abs(q.x - p.x) / 2));
+    const k1 = e.k1 ?? kk(p), k2 = e.k2 ?? kk(q);
+    const clampY = y => Math.max(4, Math.min(H - 4, y));
+    const c1 = { x: p.x + p.dx * k1, y: clampY(p.y + p.dy * k1) }, c2 = { x: q.x + q.dx * k2, y: clampY(q.y + q.dy * k2) };
+    const u = e.at ?? 0.5, v = 1 - u, B = (a0, a1, a2, a3) => v * v * v * a0 + 3 * v * v * u * a1 + 3 * v * u * u * a2 + u * u * u * a3;
+    const mid = { x: B(p.x, c1.x, c2.x, q.x) + (e.lx || 0), y: B(p.y, c1.y, c2.y, q.y) + (e.ly || 0) };
+    return { d: `M${p.x},${p.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${q.x},${q.y}`, mid };
+  }
+
+  /* ---------- render board ---------- */
+  const stage = document.getElementById('stage'), fitEl = document.getElementById('fit'), view = document.getElementById('view');
+  stage.style.width = W + 'px'; stage.style.height = H + 'px';
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'edges'); svg.setAttribute('width', W); svg.setAttribute('height', H); svg.setAttribute('aria-hidden', 'true');
+  const mk = id => `<marker id="mk-${id}" class="mk-${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z"/></marker>`;
+  let h = `<defs>${mk('base')}${mk('warn')}${mk('on')}</defs>`;
+  edges.forEach((e, i) => {
+    if (!byId[e.from] || !byId[e.to]) return;
+    const { d, mid } = pathFor(e);
+    const cls = ['edge', e.style || '', e.both ? 'both' : ''].join(' ').trim();
+    h += `<g class="${cls}" data-id="${e.id}" data-from="${e.from}" data-to="${e.to}"><path d="${d}"/>` +
+      (e.style === 'off' ? '' : (() => { const bg = ((i * 0.47) % 2.4).toFixed(2); /* hidden until its motion starts, or it sits at the canvas origin */
+        return `<circle r="2.6" visibility="hidden"><set attributeName="visibility" to="visible" begin="${bg}s"/><animateMotion dur="${(2.8 + (i % 5) * 0.3).toFixed(1)}s" begin="${bg}s" repeatCount="indefinite" path="${d}"/></circle>`; })()) +
+      (e.label ? `<text x="${mid.x}" y="${mid.y - 5}" text-anchor="middle">${esc(e.label)}</text>` : '') + `</g>`;
+  });
+  svg.innerHTML = h; stage.appendChild(svg);
+
+  const els = {};
+  const place = (b, n) => { b.style.left = n.x + 'px'; b.style.top = n.y + 'px'; b.style.width = n.w + 'px'; b.style.height = n.h + 'px'; };
+  nodes.forEach((n, i) => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.id = n.id; b.dataset.g = n.g; place(b, n);
+    b.className = 'node' + (n.comp ? ' comp' : '') + (n.off ? ' off' : '');
+    b.setAttribute('aria-haspopup', 'dialog');
+    if (n.comp) b.setAttribute('aria-expanded', 'false');
+    b.setAttribute('aria-label', `${n.label}${n.sub ? ', ' + n.sub : ''}${n.comp ? ', opens to show parts' : ''}`);
+    b.innerHTML = `${n.comp ? '<span class="badge" aria-hidden="true"></span>' : ''}${ico(n.icon)}<span class="tx"><b>${esc(n.label)}</b>${n.sub ? `<small>${esc(n.sub)}</small>` : ''}</span>`;
+    b.style.animationDelay = (i * 25) + 'ms';
+    stage.appendChild(b); els[n.id] = b;
+  });
+
+  /* ---------- composite overlays ---------- */
+  const ovls = {}, openSet = new Set();
+  const isOpen = id => openSet.has(id);
+  /* wire modes: v (vertical), h (horizontal curve), lbus / rbus (orthogonal via the overlay's left/right gutter; off = gutter distance) */
+  function wirePath(a, b, o, box) {
+    const R = s => ({ l: s.x, r: s.x + s.w, t: s.y, b: s.y + s.h, cx: s.x + s.w / 2, cy: s.y + s.h / 2 });
+    const P = R(a), Q = R(b), mode = o.mode || 'v', off = o.off ?? 8;
+    if (mode === 'lbus') return `M${P.l} ${P.cy} H${off} V${Q.cy} H${Q.l - 1}`;
+    if (mode === 'rbus') return `M${P.r} ${P.cy} H${box.w - off} V${Q.cy} H${Q.r + 1}`;
+    if (mode === 'h') { const k = Math.max(30, (Q.l - P.r) / 2); return `M${P.r} ${P.cy} C${P.r + k} ${P.cy}, ${Q.l - k} ${Q.cy}, ${Q.l - 1} ${Q.cy}`; }
+    return Q.t > P.b ? `M${P.cx} ${P.b} V${Q.t - 1}` : `M${P.cx} ${P.t} V${Q.b + 1}`;
+  }
+  Object.entries(COMP).forEach(([pid, c]) => {
+    const local = Object.fromEntries((c.subs || []).map(s => [s.id, s]));
+    const o = document.createElement('div');
+    o.className = 'ovl'; o.hidden = true; o.dataset.comp = pid;
+    const accentG = c.g || (byId[pid] && byId[pid].g);
+    o.style.cssText = `left:${c.x}px;top:${c.y}px;width:${c.w}px;height:${c.h}px;--oc:var(--g-${accentG}, var(--accent))`;
+    const wires = (c.wires || []).map(w => {
+      const [f, t, opt = {}] = w;
+      if (!local[f] || !local[t]) { problems.push(`wire ${pid}: ${f}→${t} unknown`); return ''; }
+      const m = opt.style === 'bad' ? 'bad' : opt.style === 'return' ? 'warn' : 'oc';
+      return `<path class="w ${opt.style || ''}" data-from="${f}" data-to="${t}" d="${wirePath(local[f], local[t], opt, c)}" marker-end="url(#m-${pid}-${m})"${opt.both ? ` marker-start="url(#m-${pid}-${m})"` : ''}/>`;
+    }).join('');
+    const mkr = m => `<marker id="m-${pid}-${m}" class="${m}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z"/></marker>`;
+    o.innerHTML = `<div class="ovl-head"><b>${ico(c.icon || (byId[pid] && byId[pid].icon))}${esc(c.title || byId[pid].label)}</b><button type="button" class="ovl-close">Close</button></div>
+      <svg class="wires" width="${c.w}" height="${c.h}" aria-hidden="true"><defs>${mkr('oc')}${mkr('warn')}${mkr('bad')}</defs>${wires}
+      ${(c.labels || []).map(([x, y, t, cls]) => `<text class="lbl ${cls || ''}" x="${x}" y="${y}">${esc(t)}</text>`).join('')}</svg>
+      ${c.foot ? `<div class="ovl-foot">${c.foot}</div>` : ''}`;
+    (c.subs || []).forEach(s => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.id = s.id; b.dataset.g = s.g || accentG; place(b, s);
+      b.setAttribute('aria-haspopup', 'dialog');
+      const kind = s.kind || 'sub';
+      if (kind === 'topic') {
+        b.className = 'topic'; b.setAttribute('aria-label', `${s.label}${s.chips ? ', ' + s.chips.length + ' events' : ''}`);
+        b.innerHTML = `<b>${esc(s.label)}</b>` + (s.chips || []).map(ch => `<span class="chip">${esc(ch).replace(/_/g, '_<wbr>')}</span>`).join('');
+      } else if (kind === 'bar') {
+        b.className = 'bar' + (s.off ? ' off' : ''); b.innerHTML = `${ico(s.icon)}<span>${esc(s.text || s.label)}</span>`;
+      } else if (kind === 'logo') {
+        b.className = 'sub logo' + (s.dark ? ' dark' : ''); b.setAttribute('aria-label', `${s.label}${s.sub ? ', ' + s.sub : ''}`);
+        b.innerHTML = ico(s.icon);
+      } else {
+        b.className = 'sub' + (s.off ? ' off' : '');
+        b.innerHTML = `${ico(s.icon)}<span class="tx"><b>${esc(s.label)}</b>${s.sub ? `<small>${esc(s.sub)}</small>` : ''}</span>`;
+      }
+      o.appendChild(b); els[s.id] = b;
+    });
+    o.querySelector('.ovl-close').addEventListener('click', ev => { ev.stopPropagation(); setOpen(pid, false); if (popFor && (popFor === pid || byId[popFor].parent === pid)) closePop(); });
+    stage.appendChild(o); ovls[pid] = o;
+  });
+  function setOpen(id, on) {
+    if (id === null) openSet.clear(); else if (on) openSet.add(id); else openSet.delete(id);
+    Object.entries(ovls).forEach(([pid, o]) => { o.hidden = !openSet.has(pid); if (els[pid]) els[pid].setAttribute('aria-expanded', String(openSet.has(pid))); });
+  }
+  const edgeEls = {}; svg.querySelectorAll('.edge').forEach(g => { edgeEls[g.dataset.id] = g; });
+
+  /* ---------- legend ---------- */
+  const usedG = [...new Set([...nodes, ...subsAll].map(n => n.g).filter(Boolean))].filter(g => groups[g]);
+  const lineSw = (cls, dash) => `<svg class="ln" viewBox="0 0 28 10" aria-hidden="true"><path d="M1 5H24" style="stroke:${cls};${dash ? 'stroke-dasharray:' + dash : ''}"/><path d="M22 2 L27 5 L22 8 z" style="fill:${cls};stroke:none"/></svg>`;
+  const styles = new Set(edges.map(e => e.style || 'call'));
+  document.getElementById('legend').innerHTML =
+    usedG.map(g => `<span data-g="${g}"><i></i>${esc(groups[g].label || g)}</span>`).join('') +
+    `<span>${lineSw('var(--muted)')}request · call</span>` +
+    (styles.has('return') ? `<span>${lineSw('var(--warn)', '5 4')}reply · feedback</span>` : '') +
+    (styles.has('off') ? `<span>${lineSw('var(--muted)', '2 5')}optional · off</span>` : '') +
+    (Object.keys(COMP).length ? `<span><b style="color:var(--fg)">+</b> opens to show parts</span>` : '');
+
+  /* ---------- highlight ---------- */
+  let popFor = null, popTrigger = null;
+  function setActive(id) {
+    stage.querySelectorAll('[data-near]').forEach(x => x.removeAttribute('data-near'));
+    stage.querySelectorAll('[data-current]').forEach(x => x.removeAttribute('data-current'));
+    Object.values(edgeEls).forEach(g => g.removeAttribute('data-on'));
+    if (!id || !byId[id]) { stage.removeAttribute('data-active'); return; }
+    if (!byId[id].parent) {
+      stage.setAttribute('data-active', '');
+      els[id].setAttribute('data-near', '');
+      for (const e of edges) if ((e.from === id || e.to === id) && edgeEls[e.id]) { edgeEls[e.id].setAttribute('data-on', ''); els[e.from].setAttribute('data-near', ''); els[e.to].setAttribute('data-near', ''); }
+    }
+    els[id].setAttribute('data-current', '');
+  }
+
+  /* ---------- hover tip ---------- */
+  const tip = document.getElementById('tip');
+  let tipTimer = null;
+  function showTip(id) {
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(() => {
+      const n = byId[id], el = els[id]; if (!n || !el || popFor === id) return;
+      const name = (n.kind === 'logo' || n.kind === 'topic') ? n.label : '';
+      const txt = [name, n.svc].filter(Boolean).join(' · ') || n.label;
+      tip.textContent = txt + '  · click for details'; tip.hidden = false;
+      const r = el.getBoundingClientRect(), tw = tip.offsetWidth, th = tip.offsetHeight;
+      let x = r.left + r.width / 2 - tw / 2, y = r.top - th - 8;
+      if (y < 8) y = r.bottom + 8;
+      tip.style.left = Math.max(8, Math.min(innerWidth - tw - 8, x)) + 'px'; tip.style.top = y + 'px';
+    }, 260);
+  }
+  const hideTip = () => { clearTimeout(tipTimer); tip.hidden = true; };
+
+  /* ---------- click popover ---------- */
+  const pop = document.getElementById('pop');
+  function popHTML(id) {
+    const n = byId[id], parent = n.parent ? byId[n.parent] : null;
+    const grp = (groups[n.g] && groups[n.g].label) || '';
+    const tags = (arr) => `<dd class="tags">${arr.map(t => `<span>${esc(t)}</span>`).join('')}</dd>`;
+    const isComp = !!COMP[id];
+    return `<span class="pop-arrow" aria-hidden="true"></span>
+      <div class="pop-head">${ico(n.icon) || '<span></span>'}<div><div class="pop-grp">${esc(grp)}${parent ? ` · inside ${esc(parent.label)}` : ''}</div><h3 id="popTitle">${esc(n.label)}</h3></div>
+      <button type="button" class="pop-x" aria-label="Close details">×</button></div>
+      <dl>
+        ${n.svc ? `<dt>${esc(A.serviceLabel || 'Service')}</dt><dd class="svc">${esc(n.svc)}</dd>` : ''}
+        ${n.off ? `<dt>Status</dt><dd class="off-note">${esc(typeof n.off === 'string' ? n.off : 'Optional · off')}</dd>` : ''}
+        ${n.what ? `<dt>What it does</dt><dd>${n.what}</dd>` : ''}
+        ${n.why ? `<dt>Why it matters</dt><dd>${n.why}</dd>` : ''}
+        ${n.tech && n.tech.length ? `<dt>Tech</dt>${tags(n.tech)}` : ''}
+        ${n.chips && n.chips.length ? `<dt>Events</dt>${tags(n.chips)}` : ''}
+        ${isComp ? `<dt>Inside</dt><dd>${COMP[id].subs.length} parts</dd>` : ''}
+      </dl>
+      ${isComp ? `<div class="pop-act"><button type="button" class="btn" data-parts>${isOpen(id) ? 'Hide parts' : 'Show parts'}</button></div>` : ''}`;
+  }
+  const rectOf = el => el.getBoundingClientRect();
+  function placePop() {
+    if (!popFor) return;
+    const anchorEl = (COMP[popFor] && isOpen(popFor)) ? ovls[popFor] : els[popFor];
+    const iconEl = anchorEl === els[popFor] ? (els[popFor].querySelector(':scope > .ic, :scope > svg.i') || anchorEl) : anchorEl;
+    if (!anchorEl || anchorEl.closest('[hidden]')) { closePop(); return; }
+    if (innerWidth <= 600) { pop.dataset.side = 'sheet'; pop.style.left = ''; pop.style.top = ''; return; }
+    const r = rectOf(anchorEl), m = 16, gap = 12, vw = innerWidth, vh = innerHeight;
+    const pw = pop.offsetWidth, ph = pop.offsetHeight;
+    const ir = rectOf(iconEl), cy = ir.top + ir.height / 2, cx = ir.left + ir.width / 2; /* arrow points at the icon */
+    const clampX = x => Math.max(m, Math.min(vw - pw - m, x)), clampY = y => Math.max(m, Math.min(vh - ph - m, y));
+    const cands = [
+      { side: 'right', x: r.right + gap, y: clampY(cy - ph / 2), ok: r.right + gap + pw <= vw - m },
+      { side: 'left', x: r.left - gap - pw, y: clampY(cy - ph / 2), ok: r.left - gap - pw >= m },
+      { side: 'bottom', x: clampX(cx - pw / 2), y: r.bottom + gap, ok: r.bottom + gap + ph <= vh - m },
+      { side: 'top', x: clampX(cx - pw / 2), y: r.top - gap - ph, ok: r.top - gap - ph >= m },
+    ];
+    /* first side that fits without covering the anchor; for an open composite the anchor is its whole overlay */
+    let c = cands.find(k => k.ok);
+    if (!c) c = { side: 'inside', x: clampX(r.right - pw - 8), y: clampY(r.top + 8) };
+    pop.dataset.side = c.side; pop.style.left = c.x + 'px'; pop.style.top = c.y + 'px';
+    const arrow = pop.querySelector('.pop-arrow');
+    if (c.side === 'right' || c.side === 'left') { arrow.style.top = Math.max(14, Math.min(ph - 26, cy - c.y - 6)) + 'px'; arrow.style.left = c.side === 'right' ? '-7px' : ''; arrow.style.display = ''; }
+    else if (c.side === 'bottom' || c.side === 'top') { arrow.style.left = Math.max(14, Math.min(pw - 26, cx - c.x - 6)) + 'px'; arrow.style.top = c.side === 'bottom' ? '-7px' : ''; arrow.style.display = ''; }
+    else arrow.style.display = 'none';
+  }
+  function openPop(id, trigger) {
+    hideTip();
+    const n = byId[id];
+    stage.querySelectorAll('[data-pop]').forEach(x => x.removeAttribute('data-pop'));
+    popFor = id; popTrigger = trigger || els[id];
+    els[id].setAttribute('data-pop', '');
+    pop.style.setProperty('--pc', n.g ? `var(--g-${n.g})` : 'var(--accent)');
+    pop.innerHTML = popHTML(id); pop.hidden = false;
+    pop.style.left = '-9999px'; pop.style.top = '0px';
+    placePop();
+    setActive(id);
+    pop.focus({ preventScroll: true });
+  }
+  function closePop(returnFocus) {
+    if (!popFor) return;
+    const t = popTrigger; stage.querySelectorAll('[data-pop]').forEach(x => x.removeAttribute('data-pop'));
+    popFor = null; popTrigger = null; pop.hidden = true; setActive(null);
+    if (returnFocus && t && !t.closest('[hidden]')) t.focus({ preventScroll: true });
+  }
+  pop.addEventListener('click', ev => {
+    if (ev.target.closest('.pop-x')) { closePop(true); return; }
+    const parts = ev.target.closest('[data-parts]');
+    if (parts && popFor) { const id = popFor; setOpen(id, !isOpen(id)); openPop(id, els[id]); }
+  });
+
+  /* ---------- pointer + keyboard ---------- */
+  stage.addEventListener('pointerover', ev => {
+    const b = ev.target.closest('[data-id]'); if (!b) return;
+    if (!popFor) setActive(b.dataset.id);
+    if (ev.pointerType !== 'touch') showTip(b.dataset.id);
+  });
+  stage.addEventListener('pointerout', ev => { const b = ev.target.closest('[data-id]'); if (b && !b.contains(ev.relatedTarget)) hideTip(); });
+  stage.addEventListener('pointerleave', () => { hideTip(); if (!popFor) setActive(null); });
+  stage.addEventListener('focusin', ev => { const b = ev.target.closest('[data-id]'); if (b && !popFor) setActive(b.dataset.id); });
+  stage.addEventListener('click', ev => {
+    if (ev.button !== 0) return;
+    const b = ev.target.closest('[data-id]');
+    if (!b) { if (!ev.target.closest('.ovl')) closePop(); return; }
+    const id = b.dataset.id;
+    if (COMP[id]) {
+      if (isOpen(id)) { setOpen(id, false); closePop(); return; }
+      setOpen(id, true); openPop(id, b); return;
+    }
+    if (popFor === id) closePop(); else openPop(id, b);
+  });
+  document.addEventListener('pointerdown', ev => {
+    if (!popFor) return;
+    if (ev.target.closest('#pop') || ev.target.closest('#stage [data-id]') || ev.target.closest('.ovl') || ev.target.closest('.tools')) return;
+    closePop();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (popFor) { closePop(true); return; }
+    if (openSet.size) { setOpen(null); return; }
+    if (board.classList.contains('is-full')) setFull(false);
+  });
+  addEventListener('resize', placePop);
+  view.addEventListener('scroll', placePop, { passive: true });
+  addEventListener('scroll', placePop, { passive: true });
+
+  /* ---------- fit / zoom / theme / full ---------- */
+  let zoom = 1;
+  const board = document.getElementById('board');
+  function fit() {
+    const s = Math.min(1.8, Math.max(0.62, Math.min(1, (view.clientWidth - 8) / W)) * zoom);
+    stage.style.transform = `scale(${s})`; fitEl.style.width = (W * s) + 'px'; fitEl.style.height = (H * s) + 'px';
+    requestAnimationFrame(placePop);
+  }
+  new ResizeObserver(fit).observe(view);
+  document.getElementById('zoomIn').addEventListener('click', () => { zoom = Math.min(1.8, zoom + 0.15); fit(); });
+  document.getElementById('zoomOut').addEventListener('click', () => { zoom = Math.max(0.6, zoom - 0.15); fit(); });
+  document.getElementById('zoomFit').addEventListener('click', () => { zoom = 1; fit(); });
+  const fullBtn = document.getElementById('fullBtn');
+  const setFull = on => { board.classList.toggle('is-full', on); fullBtn.textContent = on ? 'Close' : 'Expand'; root.style.overflow = on ? 'hidden' : ''; fit(); };
+  fullBtn.addEventListener('click', () => setFull(!board.classList.contains('is-full')));
+  const themeBtn = document.getElementById('themeBtn');
+  try { const t = localStorage.getItem('arch-theme'); if (t) root.dataset.theme = t; } catch (e) {}
+  themeBtn.addEventListener('click', () => {
+    const cur = root.dataset.theme || 'light';
+    root.dataset.theme = cur === 'light' ? 'dark' : 'light';
+    try { localStorage.setItem('arch-theme', root.dataset.theme); } catch (e) {}
+  });
+
+  /* icons that ship light/dark twins (some AWS resource icons) follow the theme */
+  const swapIcons = () => { const d = root.dataset.theme === 'dark'; document.querySelectorAll('img[data-dark]').forEach(i => { i.src = d ? i.dataset.dark : i.dataset.light; }); };
+  new MutationObserver(swapIcons).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  swapIcons();
+  const popObs = new MutationObserver(swapIcons); popObs.observe(pop, { childList: true });
+  if (problems.length) console.warn('[architecture-design]', problems);
+  /* hook for scripts/check_layout.py: geometry in canvas units, no behaviour */
+  window.__arch = { W, H, nodes, COMP, edges, byId, problems, open: id => setOpen(id, true), closeAll: () => { setOpen(null); closePop(); }, popFor: () => popFor };
+})();
+</script>
+</body>
+</html>

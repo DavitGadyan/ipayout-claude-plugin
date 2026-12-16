@@ -1,0 +1,12 @@
+{
+  "name": "ipayout-tools",
+  "owner": { "name": "David Gadyan" },
+  "description": "AI Software Factory for Azure DevOps — Claude plugin",
+  "plugins": [
+    {
+      "name": "ipayout",
+      "source": "./plugins/ipayout",
+      "description": "Azure Boards ticket → tested, independently reviewed draft PR, through Microsoft's Azure DevOps MCP with your own Microsoft sign-in"
+    }
+  ]
+}

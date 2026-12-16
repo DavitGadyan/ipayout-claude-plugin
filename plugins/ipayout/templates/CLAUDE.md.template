@@ -1,0 +1,23 @@
+# <repository name> — rules for Claude
+
+<One paragraph: what this service does, who calls it, what it must never break.>
+
+## Commands
+- Install: `<command>`
+- Test: `<command>`            ← /ipayout:ticket runs this before every PR
+- Lint/format: `<command>`
+- Run locally: `<command>`
+
+## Layout
+- `<folder>/` — <what lives here>
+- `<folder>/` — <what lives here>
+
+## Rules
+- Money: <decimal type, rounding mode, currency handling>.
+- Logging: <what must never be logged>.
+- Tests: <framework, where tests go, naming>.
+- Database: <migration tool, backward-compatibility rule>.
+- Do not touch: <generated code, vendored folders, config owned by another team>.
+
+## Payout-critical paths (PRs need 2 human approvals)
+- `<path>`

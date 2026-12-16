@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "ado": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/ado-mcp.mjs"
+      ],
+      "env": {
+        "IPAYOUT_ADO_ORG": "${user_config.ado_org}"
+      }
+    },
+    "factory": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/factory-mcp.mjs"
+      ],
+      "env": {
+        "IPAYOUT_ADO_ORG": "${user_config.ado_org}",
+        "CLAUDE_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}"
+      }
+    }
+  }
+}

@@ -1,0 +1,143 @@
+// Run store: one JSON checkpoint per run + an append-only audit log (JSONL).
+// Implements the workflow state machine of the AI Software Factory spec (section 8).
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join, resolve, sep } from "node:path";
+
+export const STATES = [
+  "discovering_work_items", "awaiting_ticket_selection", "analyzing_requirements", "discovering_repository",
+  "planning", "awaiting_plan_approval", "preparing_workspace", "implementing", "running_checks", "reviewing",
+  "changes_requested", "awaiting_delivery_approval", "pushing_branch", "creating_pull_request",
+  "updating_work_item", "completed", "blocked", "failed", "cancelled",
+];
+
+const NEXT = {
+  discovering_work_items: ["awaiting_ticket_selection", "analyzing_requirements"],
+  awaiting_ticket_selection: ["analyzing_requirements"],
+  analyzing_requirements: ["discovering_repository"],
+  discovering_repository: ["planning"],
+  planning: ["awaiting_plan_approval"],
+  awaiting_plan_approval: ["planning"], // -> preparing_workspace only through approve()
+  preparing_workspace: ["implementing"],
+  implementing: ["running_checks"],
+  running_checks: ["implementing", "reviewing"],
+  reviewing: [], // only through recordReview()
+  changes_requested: ["implementing", "running_checks"],
+  awaiting_delivery_approval: ["implementing"], // -> pushing_branch only through git_push
+  pushing_branch: [],
+  creating_pull_request: ["updating_work_item"],
+  updating_work_item: ["completed"],
+  blocked: ["analyzing_requirements", "planning", "implementing", "reviewing", "awaiting_delivery_approval", "creating_pull_request", "updating_work_item"],
+  completed: [], failed: [], cancelled: [],
+};
+const ANYTIME = ["blocked", "failed", "cancelled"];
+export const TERMINAL = ["completed", "failed", "cancelled"];
+/** States in which the run worktree may be edited (after plan approval, before delivery). */
+export const EDITABLE = ["implementing", "running_checks", "reviewing", "changes_requested"];
+
+export class RunError extends Error {}
+
+export class RunStore {
+  constructor(dataDir) {
+    this.dir = join(dataDir, "runs");
+    mkdirSync(this.dir, { recursive: true });
+  }
+
+  file(id) {
+    if (!/^[\w.-]+$/.test(id)) throw new RunError(`invalid run id: ${id}`);
+    return join(this.dir, `${id}.json`);
+  }
+
+  get(id) {
+    const f = this.file(id);
+    if (!existsSync(f)) throw new RunError(`run not found: ${id}`);
+    return JSON.parse(readFileSync(f, "utf8"));
+  }
+
+  save(run) {
+    run.updated = new Date().toISOString();
+    const f = this.file(run.id);
+    writeFileSync(`${f}.tmp`, JSON.stringify(run, null, 2));
+    renameSync(`${f}.tmp`, f); // atomic checkpoint
+    return run;
+  }
+
+  list({ active } = {}) {
+    const runs = readdirSync(this.dir)
+      .filter((f) => f.endsWith(".json"))
+      .map((f) => JSON.parse(readFileSync(join(this.dir, f), "utf8")));
+    return runs
+      .filter((r) => (active ? !TERMINAL.includes(r.state) : true))
+      .sort((a, b) => (b.updated || "").localeCompare(a.updated || ""));
+  }
+
+  audit(id, event) {
+    const line = JSON.stringify({ at: new Date().toISOString(), ...event });
+    appendFileSync(join(this.dir, `${id}.audit.jsonl`), redact(line) + "\n");
+  }
+
+  readAudit(id, limit = 200) {
+    const f = join(this.dir, `${id}.audit.jsonl`);
+    if (!existsSync(f)) return [];
+    return readFileSync(f, "utf8").trim().split("\n").slice(-limit).map((l) => JSON.parse(l));
+  }
+
+  start({ workItemId, title, org, project, user, kind = "ticket", prId }) {
+    const existing = this.list({ active: true }).find((r) => r.workItemId === workItemId && r.kind === kind);
+    if (existing) return { run: existing, resumed: true };
+    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    const run = {
+      id: `wi${workItemId}-${kind === "ticket" ? "" : "fix-"}${stamp}`,
+      kind, workItemId, title, org, project, user, prId: prId ?? null,
+      created: new Date().toISOString(),
+      state: kind === "ticket" ? "analyzing_requirements" : "planning",
+      repo: null, plan: null, approvals: {}, workspace: null,
+      checks: [], review: { cycles: 0, decision: null, findings: [] },
+      commit: null, push: null, pr: null, workItemUpdates: [], history: [], error: null,
+    };
+    this.save(run);
+    this.audit(run.id, { actor: "factory", event: "run_started", state: run.state, workItemId, kind });
+    return { run, resumed: false };
+  }
+
+  /** Validated state transition. `force` is for internal gate-controlled moves only. */
+  transition(run, to, { actor = "agent", reason = "", force = false } = {}) {
+    if (!STATES.includes(to)) throw new RunError(`unknown state: ${to}`);
+    if (TERMINAL.includes(run.state)) throw new RunError(`run ${run.id} is ${run.state}; start a new run`);
+    const allowed = [...(NEXT[run.state] || []), ...ANYTIME];
+    if (!force && !allowed.includes(to)) {
+      throw new RunError(`cannot go from ${run.state} to ${to}. Allowed: ${allowed.join(", ")}`);
+    }
+    run.history.push({ from: run.state, to, actor, reason, at: new Date().toISOString() });
+    this.audit(run.id, { actor, event: "transition", from: run.state, to, reason });
+    run.state = to;
+    if (to === "blocked" || to === "failed") run.error = reason || run.error;
+    return this.save(run);
+  }
+
+  /** Find the active run whose worktree (or main checkout) contains `path`. */
+  findByPath(path) {
+    const p = resolve(path);
+    for (const r of this.list({ active: true })) {
+      const wt = r.workspace?.worktree;
+      if (wt && (p === wt || p.startsWith(wt + sep))) return { run: r, where: "worktree" };
+    }
+    for (const r of this.list({ active: true })) {
+      const main = r.workspace?.mainPath;
+      if (main && (p === main || p.startsWith(main + sep))) return { run: r, where: "main" };
+    }
+    return null;
+  }
+}
+
+const SECRET_RE = [
+  /(Authorization:\s*)(Basic|Bearer)\s+[A-Za-z0-9+/=._-]+/gi,
+  /("?(?:pat|token|password|secret|PERSONAL_ACCESS_TOKEN|accessToken)"?\s*[:=]\s*")[^"]{6,}"/gi,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
+];
+export function redact(text) {
+  let t = String(text);
+  t = t.replace(SECRET_RE[0], "$1$2 [REDACTED]");
+  t = t.replace(SECRET_RE[1], '$1[REDACTED]"');
+  t = t.replace(SECRET_RE[2], "[REDACTED PRIVATE KEY]");
+  return t;
+}

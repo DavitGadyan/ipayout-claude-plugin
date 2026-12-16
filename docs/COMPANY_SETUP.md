@@ -1,0 +1,59 @@
+# Company setup — once per company (admin, ~20 minutes)
+
+The ipayout plugin is a **blueprint**: it contains no organization, project, user, reviewer or credential.
+Each company connects it to its own Azure DevOps with these steps. Users then sign in as themselves.
+
+## How sign-in and access work
+- Claude talks to Azure DevOps only through **Microsoft's Azure DevOps MCP server** (`@azure-devops/mcp`, started
+  by the plugin). On the first Azure DevOps call of a session a **Microsoft sign-in** opens in the browser; each user
+  signs in with their **own work account**. The token lives only in that server process and ends with the session —
+  shared or swapped laptops keep nothing. The plugin never sees or stores credentials; no PATs, no app registration,
+  no git sign-in.
+- Code is read **and delivered** through the same MCP: files are fetched with `repo_file` into a temporary local
+  copy for building and testing, and the reviewed changes are committed to the ticket branch with
+  `repo_file_write`. Nothing is pushed with git.
+- Azure DevOps enforces each user's own permissions on every call. The plugin adds a second layer: each session is
+  limited to the **one project the user chose**, to the **repositories Azure DevOps listed for that user**, and to
+  writes that belong to an **active, approved run** (its ticket, its branch, the reviewed files, a draft PR; no
+  creating/deleting items, no vote/complete/merge).
+- Limits of MCP delivery: text files created or updated (no deletes/renames/binaries); repositories up to
+  `workspace.max_files` files (default 400) for the local test copy.
+
+## 1. Organization must use Microsoft Entra ID
+Organization settings → **Microsoft Entra** must show a connected directory (company orgs normally do). Personal
+Microsoft account organizations cannot use the Microsoft sign-in.
+
+## 2. Nothing to register
+The MCP server uses Microsoft's own sign-in app. If your tenant restricts user consent to apps, an admin grants
+consent once when the first user signs in (the sign-in page asks for it).
+
+## 3. Give the plugin to your users
+1. Users add the marketplace **`DavitGadyan/ipayout-claude-plugin`** in Claude Desktop (Code tab → **+** → Plugins → Add marketplace),
+   install **ipayout**, and enter your **Azure DevOps organization** when asked. Nothing company-specific is in the
+   plugin; that one value is all.
+2. Want to control updates? Fork the repository (GitHub, or import it into Azure Repos) and give users your copy's URL.
+3. Optional (Team/Enterprise plan): install it for everyone with managed settings:
+   ```json
+   {
+     "extraKnownMarketplaces": { "ipayout-tools": { "source": { "source": "github", "repo": "DavitGadyan/ipayout-claude-plugin" }, "autoUpdate": true } },
+     "enabledPlugins": { "ipayout@ipayout-tools": true }
+   }
+   ```
+   Each user is still asked for the organization once.
+
+## 4. Per product repository (by the team, normal PR)
+`.ipayout.json` on the default branch:
+```json
+{ "checks": [ { "name": "tests", "run": "npm ci && npm test", "cwd": "." } ], "reviewers": ["lead@yourcompany.com"] }
+```
+`checks` are the only commands Claude may run besides those in a user-approved plan. `reviewers` are added to every
+draft PR and @mentioned. Add a `CLAUDE.md` with the repo's rules (template: `plugins/ipayout/templates/CLAUDE.md.template`).
+
+## 5. Board review state (recommended)
+Organization settings → Process → your process → *Create inherited process* (if it is a system process) → each
+ticket type → States → **New state "In Review"**, category **Resolved** → Process → Projects → switch the project.
+The plugin moves tickets to the first *Resolved* state when the PR opens. `/ipayout:admin` walks through this.
+
+## 6. Policy (optional)
+`plugins/ipayout/config.json` holds only neutral policy: approvals, critic, review fix cycles, branch prefix,
+check timeouts, change records, workspace size limit. Change it in your plugin repo if needed.
