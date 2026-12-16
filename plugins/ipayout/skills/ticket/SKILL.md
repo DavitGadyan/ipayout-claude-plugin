@@ -29,7 +29,9 @@ Report only what tools returned.
 5. **Start in Azure DevOps** (the answers are recorded automatically and prove the user's write access):
    - `ado` `repo_create_branch` (branchName = `plannedBranch`, source = default branch);
    - `ado` `wit_work_item_write` update: State = first **InProgress**-category state of the type (from
-     `get_type`), add tag `claude-active`, AssignedTo = session user email.
+     `get_type`), add tag `claude-active`, AssignedTo = the signed-in user. If the session has no user yet, do the
+     state/tag update first and then assign to the `System.ChangedBy` uniqueName from its response — that is the
+     signed-in user as Azure DevOps reports it (never git config, never a guess). `run_approve` tells you which.
    Either fails → show the Azure DevOps error (usually a missing permission), `run_update to: blocked`, stop.
 6. **Build** — `factory` `workspace_prepare` → `ado` `repo_file` list_directory (recursive, version = planned
    branch, versionType Branch; if the repo's `.ipayout.json` lists `paths`, list only those folders and also fetch

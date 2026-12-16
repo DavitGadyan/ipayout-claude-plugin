@@ -16,11 +16,16 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md`.
 3. **Project** — the projects returned are exactly the ones this user may see. One → confirm it; several →
    AskUserQuestion (up to 4, most recent first; "Other" lets them type a name from the list). Never offer a
    project that was not returned.
-4. **User** — ask once with AskUserQuestion: "Which work email should tickets be assigned to?" with the email from
-   `git config user.email` (if any) as the first option. (Used for assignment and the change record only.)
+4. **Who is signed in** — never ask and never use git settings: ask Azure DevOps. `ado` `wit_query` action `wiql`
+   (project = chosen project, top 1), first
+   `SELECT [System.Id] FROM WorkItems WHERE [System.ChangedBy] = @Me ORDER BY [System.ChangedDate] DESC`,
+   then (if empty) the same with `[System.CreatedBy] = @Me`, then `[System.AssignedTo] = @Me`. Read that item
+   (`wit_work_item` get) and take the matching field (ChangedBy / CreatedBy / AssignedTo) as user {name, email}.
+   Nothing found (new user) → leave `user` out: Azure DevOps reports the signed-in user on the first ticket update
+   and the plugin records it.
 5. **Repositories** — `ado` `repo_repository` action `list` for that project → the repositories this user can read.
-6. `factory` `session_set` {org (from `status.policy`/plugin option), project, user {name, email}, repos
+6. `factory` `session_set` {org (`status.organization`), project, user (only if step 4 found it), repos
    [{name, id, remoteUrl, defaultBranch}]}.
-7. Show a short summary: signed-in project, repositories, open runs for this project (`run_list active`), and
+7. Show a short summary: signed in as <name/email from Azure DevOps, or "confirmed at the first ticket update">, project, repositories, open runs for this project (`run_list active`), and
    "Next: `/ipayout:board` or say *implement the next ticket*". If the company policy says per-session sign-in,
    mention that signing out happens automatically when the session ends.

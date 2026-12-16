@@ -27,11 +27,12 @@ export function validateContext(ctx) {
   const errs = [];
   if (!ctx?.org) errs.push("org");
   if (!ctx?.project) errs.push("project");
-  if (!ctx?.user?.email) errs.push("user.email");
   if (!Array.isArray(ctx?.repos)) errs.push("repos");
   if (errs.length) throw new Error(`session context incomplete: ${errs.join(", ")} — run /ipayout:start`);
   return {
-    org: ctx.org, project: ctx.project, user: { name: ctx.user.name || ctx.user.email, email: ctx.user.email },
+    org: ctx.org, project: ctx.project,
+    // the signed-in Azure DevOps identity (from an @Me query); null until Azure DevOps has reported it
+    user: ctx.user?.email ? { name: ctx.user.name || ctx.user.email, email: ctx.user.email } : null,
     repos: ctx.repos.map((r) => ({ name: r.name, id: r.id || null, remoteUrl: r.remoteUrl, defaultBranch: r.defaultBranch || null })),
   };
 }

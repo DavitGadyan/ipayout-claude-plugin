@@ -24,6 +24,8 @@ const hashDiff = (run) => createHash("sha256").update(G.diff(run, { exclude: [LE
 const need = (cond, msg) => { if (!cond) throw new RunError(msg); };
 const needSession = () => { need(session, "no project selected in this session — run /ipayout:start (sign in, pick organization and project)"); return session; };
 const sameRepo = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+/** The signed-in user as Azure DevOps reported it: session (@Me lookup) or the run's own ticket-update responses. */
+const me = (run) => session?.user || run?.evidence?.actor || null;
 
 function sessionRepo(name) {
   const s = needSession();
@@ -87,8 +89,8 @@ const TOOLS = {
   },
 
   session_set: {
-    description: "Set this session's context after the user signed in to Azure DevOps (ado MCP) and chose an organization and project: {org, project, user:{name,email}, repos:[{name,id,remoteUrl,defaultBranch}]} — only repositories the ado MCP listed for this user. Every later step is limited to it.",
-    schema: { org: { type: "string" }, project: { type: "string" }, user: { type: "object" }, repos: { type: "array" }, required: ["org", "project", "user", "repos"] },
+    description: "Set this session's context after the user signed in to Azure DevOps (ado MCP) and chose an organization and project: {org, project, user, repos:[{name,id,remoteUrl,defaultBranch}]} — only repositories the ado MCP listed for this user. `user` {name,email} only as returned by Azure DevOps for @Me (never from git config or a guess); omit it if Azure DevOps has not reported it yet. Every later step is limited to this context.",
+    schema: { org: { type: "string" }, project: { type: "string" }, user: { type: "object" }, repos: { type: "array" }, required: ["org", "project", "repos"] },
     run(a) {
       session = validateContext(a);
       return { session, note: "Context set for this session only. Nothing is stored about the sign-in." };
@@ -133,7 +135,7 @@ const TOOLS = {
     },
     run(a) {
       const s = needSession();
-      const out = store.start({ workItemId: a.workItemId, title: a.title, kind: a.kind || "ticket", prId: a.prId, org: s.org, project: s.project, user: s.user.email });
+      const out = store.start({ workItemId: a.workItemId, title: a.title, kind: a.kind || "ticket", prId: a.prId, org: s.org, project: s.project, user: s.user?.email || null });
       if (!out.resumed) {
         out.run.request = { requestedBy: a.requestedBy, requestedAt: a.requestedAt || null, url: a.url || null };
         if (a.prBranch) out.run.prBranch = G.stripRef(a.prBranch);
@@ -204,7 +206,7 @@ const TOOLS = {
         else need(crit.diff === hashDiff(run), "the code changed after the delivery critique — run the critic again");
         need(crit.verdict !== "block" || a.overrideBlock === true, `the critic BLOCKED the ${a.gate}: ${crit.summary}. Show this to the user; only continue with overrideBlock=true if they explicitly accept it`);
       }
-      const approval = { by: s.user.email, at: new Date().toISOString(), summary: a.summary };
+      const approval = { by: me(run)?.email || "the signed-in Azure DevOps user", at: new Date().toISOString(), summary: a.summary };
       if (a.gate === "plan") {
         run.approvals.plan = approval;
         run.plannedBranch = run.kind === "pr_fix" && run.prBranch ? run.prBranch : `${policy.branch_prefix}${run.workItemId}-${G.slugify(run.title)}`;
@@ -215,7 +217,10 @@ const TOOLS = {
           state: "preparing_workspace", plannedBranch: run.plannedBranch,
           next: !repo ? ["set the repository first"] : repo.defaultBranch ? [
             run.kind === "pr_fix" ? "the PR branch already exists" : `ado repo_create_branch: repositoryId ${repo.id || repo.name}, branchName ${run.plannedBranch}, sourceBranchName ${G.stripRef(repo.defaultBranch)}`,
-            run.kind === "ticket" ? `ado wit_work_item_write update #${run.workItemId}: in-progress state of its type, add tag claude-active, assign to ${s.user.email}` : "no ticket move needed",
+            run.kind === "ticket"
+              ? (me(run) ? `ado wit_work_item_write update #${run.workItemId}: in-progress state of its type, add tag claude-active, AssignedTo ${me(run).email}`
+                : `ado wit_work_item_write update #${run.workItemId}: in-progress state of its type, add tag claude-active; then a second update setting AssignedTo to the System.ChangedBy uniqueName from that response (= the signed-in user)`)
+              : "no ticket move needed",
             "then factory workspace_prepare",
           ] : ["repository is empty: factory repo_initialize first (plan.initializeRepo), then create the branch"],
         };
@@ -267,7 +272,7 @@ const TOOLS = {
       const skipped = new Set(a.skipped || []);
       const missing = tree.files.filter((f) => !skipped.has(f) && !existsSync(join(run.workspace.worktree, `.${f}`)));
       need(!missing.length, `not imported yet (${missing.length}): ${missing.slice(0, 15).join(", ")}${missing.length > 15 ? " …" : ""}`);
-      run.workspace.baseRef = G.commitAll(run.workspace.worktree, `baseline ${run.plannedBranch} @ ${tree.commitId || "?"}`, session.user, { allowEmpty: true });
+      run.workspace.baseRef = G.commitAll(run.workspace.worktree, `baseline ${run.plannedBranch} @ ${tree.commitId || "?"}`, me(run), { allowEmpty: true });
       run.workspace.skipped = [...skipped];
       run.workspace.paths = Array.isArray(G.repoConfig(run.workspace.worktree).paths) ? G.repoConfig(run.workspace.worktree).paths : [];
       store.save(run);
@@ -342,7 +347,7 @@ const TOOLS = {
       const ws = run.workspace;
       if (!G.git(["status", "--porcelain"], { cwd: ws.worktree }).out) return { committed: false, reason: "nothing to commit", sha: run.commit?.sha };
       const msg = a.message.includes(`AB#${run.workItemId}`) ? a.message : `${a.message}\n\nAB#${run.workItemId}`;
-      const sha = G.commitAll(ws.worktree, msg, session?.user);
+      const sha = G.commitAll(ws.worktree, msg, me(run));
       run.commit = { sha, message: msg, at: new Date().toISOString() };
       store.save(run);
       store.audit(run.id, { actor: "factory", event: "commit", sha });

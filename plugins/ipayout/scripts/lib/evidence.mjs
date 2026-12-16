@@ -73,6 +73,8 @@ export function capture(run, toolName, input = {}, response) {
 
   if (name === "wit_work_item_write" && input.action === "update" && Number(input.id) === Number(run.workItemId)) {
     const after = objs.find((o) => o.fields) || null;
+    const who = identityOf(fieldOf(after, "System.ChangedBy"));
+    if (who && !failed) { ev.actor = who; run.user ||= who.email; } // the signed-in user, as Azure DevOps reports it
     const entry = {
       at: now(), ok: !failed && !!after,
       state: fieldOf(after, "System.State"), tags: fieldOf(after, "System.Tags"),
@@ -127,6 +129,14 @@ export function capture(run, toolName, input = {}, response) {
     return `PR !${ev.pr.id} comment ${failed ? "FAILED" : "added"}`;
   }
   return null;
+}
+
+/** Azure DevOps identity field → {name, email}; accepts the object form or "Name <email>". */
+export function identityOf(v) {
+  if (!v) return null;
+  if (typeof v === "object") return v.uniqueName ? { name: v.displayName || v.uniqueName, email: v.uniqueName } : null;
+  const m = String(v).match(/^(.*?)\s*<([^>]+)>$/);
+  return m ? { name: m[1] || m[2], email: m[2] } : null;
 }
 
 function prWebUrl(run, id) {

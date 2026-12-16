@@ -231,3 +231,16 @@ test("blueprint: no company-specific values or credentials in the plugin", async
   const factorySrc = readFileSync(join(root, "scripts", "factory-mcp.mjs"), "utf8");
   assert.ok(!/["']push["']/.test(factorySrc) && !/clone/.test(factorySrc), "factory never pushes or clones with git");
 });
+
+test("identity comes from Azure DevOps, never from git or a guess", async () => {
+  const { identityOf, capture } = await import("../scripts/lib/evidence.mjs");
+  const { validateContext } = await import("../scripts/lib/session.mjs");
+  assert.equal(validateContext({ org: "o", project: "p", repos: [] }).user, null, "session works before the user is known");
+  assert.deepEqual(identityOf({ displayName: "Dev One", uniqueName: "dev@contoso.com" }), { name: "Dev One", email: "dev@contoso.com" });
+  assert.deepEqual(identityOf("Dev One <dev@contoso.com>"), { name: "Dev One", email: "dev@contoso.com" });
+  const run = { workItemId: 9, state: "preparing_workspace", user: null };
+  capture(run, "mcp__plugin_ipayout_ado__wit_work_item_write", { action: "update", id: 9 },
+    [{ type: "text", text: JSON.stringify({ id: 9, fields: { "System.State": "Doing", "System.Tags": "claude-active", "System.ChangedBy": { displayName: "Dev One", uniqueName: "dev@contoso.com" } } }) }]);
+  assert.equal(run.evidence.actor.email, "dev@contoso.com");
+  assert.equal(run.user, "dev@contoso.com", "run recorded for the signed-in user");
+});
