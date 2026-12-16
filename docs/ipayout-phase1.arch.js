@@ -1,12 +1,8 @@
 /* ipayout AI Software Factory — current process flow (v5).
-   Build: python3 ~/.claude/skills/architecture-design/scripts/build.py docs/ipayout-flow.arch.js -o docs/ipayout-flow-architecture.html --check
-   then hide the legend and the credits footer (kept in the page source for attribution):
-   sed -i '' 's#</head>#<style>\#legend,\#credits{display:none}</style></head>#' docs/ipayout-flow-architecture.html */
+   Build: python3 docs/build-board.py  (builder checks, hidden header/legend/footer, Play walkthrough) */
 const ARCH = {
-  title: 'ipayout AI Software Factory — Phase 1',
+  title: 'Architecture Design: ipayout AI Software Factory Phase 1',
   serviceLabel: 'Service',
-  boardTitle: 'Process flow',
-  hint: 'Hover highlights connections · click an icon for what it does in each step · icons with + open to show their parts.',
   canvas: { w: 1240, h: 640 },
   groups: {
     user:   { label: 'People', color: 'slate' },

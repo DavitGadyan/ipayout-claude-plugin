@@ -18,7 +18,7 @@ DevOps: nothing about an organization, project, user or credential is built in.
 - **Nothing claimed that didn't happen.** Ticket states, commits and the PR are recorded from Azure DevOps's own
   answers; every request gets a change record and an audit trail.
 
-Process map: open [docs/ipayout-flow-architecture.html](docs/ipayout-flow-architecture.html) in a browser.
+Process map: open [docs/ipayout-phase1-architecture.html](docs/ipayout-phase1-architecture.html) in a browser.
 
 ## Install on Claude Desktop (each user, ~5 minutes)
 1. Have **Node.js LTS** (nodejs.org) and **Git** (git-scm.com) installed — most developer laptops already do.
