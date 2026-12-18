@@ -5,7 +5,6 @@ import { fileURLToPath } from "node:url";
 import { checkBash, checkContent } from "../scripts/guard.mjs";
 
 const GUARD = fileURLToPath(new URL("../scripts/guard.mjs", import.meta.url));
-const run = (payload) => spawnSync("node", [GUARD], { input: JSON.stringify(payload), encoding: "utf8" });
 
 test("blocks force push and pushes to protected branches", () => {
   assert.ok(checkBash("git push --force origin ticket/1-x"));
@@ -35,14 +34,54 @@ test("detects secrets in file content", () => {
   assert.equal(checkContent("amount = Decimal('10.00')"), null);
 });
 
-test("hook process: exit 2 blocks, exit 0 allows", () => {
-  const bad = run({ tool_name: "Bash", tool_input: { command: "git push --force" } });
+// Throwaway repos: one with an Azure DevOps remote, one GitHub-only, and a worktree-style checkout of the first.
+const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+const { tmpdir } = await import("node:os");
+const { join } = await import("node:path");
+const FAKE_KEY = "AKIA" + "ABCDEFGHIJKLMNOP"; // a fake AWS key id, built at runtime
+const fake = (remote) => {
+  const d = mkdtempSync(join(tmpdir(), "ipayout-scope-"));
+  mkdirSync(join(d, ".git"));
+  writeFileSync(join(d, ".git", "config"), `[remote "origin"]\n\turl = ${remote}\n`);
+  return d;
+};
+const ADO = fake("https://dev.azure.com/acme/proj/_git/payouts");
+const GITHUB = fake("https://github.com/someone/portfolio.git");
+const WT = mkdtempSync(join(tmpdir(), "ipayout-wt-"));
+mkdirSync(join(ADO, ".git", "worktrees", "t1"), { recursive: true });
+writeFileSync(join(ADO, ".git", "worktrees", "t1", "commondir"), "../..\n");
+writeFileSync(join(WT, ".git"), `gitdir: ${join(ADO, ".git", "worktrees", "t1")}\n`);
+const DATA = mkdtempSync(join(tmpdir(), "ipayout-data-"));
+const runIn = (cwd, payload) => spawnSync("node", [GUARD], { input: JSON.stringify({ cwd, ...payload }), encoding: "utf8", env: { ...process.env, IPAYOUT_DATA_DIR: DATA } });
+
+test("hook process: exit 2 blocks, exit 0 allows (inside an Azure DevOps repo)", () => {
+  const bad = runIn(ADO, { tool_name: "Bash", tool_input: { command: "git push --force" } });
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /force push/);
-  const ok = run({ tool_name: "Bash", tool_input: { command: "git status" } });
+  const ok = runIn(ADO, { tool_name: "Bash", tool_input: { command: "git status" } });
   assert.equal(ok.status, 0);
-  const secret = run({ tool_name: "Write", tool_input: { file_path: "a.py", content: "AKIAABCDEFGHIJKLMNOP" } });
+  const secret = runIn(ADO, { tool_name: "Write", tool_input: { file_path: "a.py", content: FAKE_KEY } });
   assert.equal(secret.status, 2);
+});
+
+test("scope: the rules stay out of repos that are not i-payout work", () => {
+  for (const command of ["git push origin main", "curl -s https://example.com"]) {
+    assert.equal(runIn(GITHUB, { tool_name: "Bash", tool_input: { command } }).status, 0, command);
+  }
+  assert.equal(runIn(GITHUB, { tool_name: "Write", tool_input: { file_path: "a.md", content: FAKE_KEY } }).status, 0);
+  assert.equal(runIn(tmpdir(), { tool_name: "Bash", tool_input: { command: "git push origin main" } }).status, 0);
+});
+
+test("scope: Azure DevOps worktrees, .ipayout.json, cd / git -C into an ADO repo, and signed-in sessions are covered", () => {
+  assert.equal(runIn(WT, { tool_name: "Bash", tool_input: { command: "git push origin main" } }).status, 2);
+  const marked = fake("https://github.com/someone/pilot.git");
+  writeFileSync(join(marked, ".ipayout.json"), "{}");
+  assert.equal(runIn(marked, { tool_name: "Bash", tool_input: { command: "git push origin main" } }).status, 2);
+  assert.equal(runIn(GITHUB, { tool_name: "Bash", tool_input: { command: `git -C ${ADO} push origin main` } }).status, 2);
+  assert.equal(runIn(GITHUB, { tool_name: "Bash", tool_input: { command: `cd "${ADO}" && git push origin main` } }).status, 2);
+  mkdirSync(join(DATA, "sessions"), { recursive: true });
+  writeFileSync(join(DATA, "sessions", "s1.json"), JSON.stringify({ org: "acme", project: "proj", repos: [] }));
+  assert.equal(runIn(GITHUB, { session_id: "s1", tool_name: "Bash", tool_input: { command: "curl https://x" } }).status, 2);
 });
 
 test("audit hook never fails and records tool calls for the session's run", async () => {

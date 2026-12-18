@@ -54,6 +54,55 @@ export function checkBash(cmd) {
   return null;
 }
 
+// ---------- Scope: the command and content checks apply only to i-payout work ----------
+// The plugin is installed for the whole user, so without this a GitHub repo (a portfolio, a side project) would get
+// the Azure DevOps rules too. i-payout work = this Claude session signed in with /ipayout:start, or the folder the
+// command runs in (the session folder, `cd <dir>`, `git -C <dir>`) belongs to a repo with an Azure DevOps remote or
+// an .ipayout.json. Reads .git/config directly (no git process), so it stays fast inside the hook.
+const ADO_REMOTE = /(dev\.azure\.com|\.visualstudio\.com|ssh\.dev\.azure\.com)/i;
+
+function gitConfigFor(dir) {
+  let d = resolve(dir);
+  for (;;) {
+    const dotgit = resolve(d, ".git");
+    if (existsSync(dotgit)) {
+      let gitDir = dotgit;
+      try {
+        const m = readFileSync(dotgit, "utf8").match(/^gitdir:\s*(.+)$/m); // worktree or submodule: ".git" is a file
+        if (m) gitDir = resolve(d, m[1].trim());
+      } catch { /* a directory: the normal case */ }
+      const common = resolve(gitDir, "commondir");
+      if (existsSync(common)) gitDir = resolve(gitDir, readFileSync(common, "utf8").trim());
+      const cfg = resolve(gitDir, "config");
+      return { root: d, config: existsSync(cfg) ? readFileSync(cfg, "utf8") : "" };
+    }
+    const up = resolve(d, "..");
+    if (up === d) return null;
+    d = up;
+  }
+}
+
+export function isIpayoutRepo(dir) {
+  if (!dir) return false;
+  try {
+    const repo = gitConfigFor(dir);
+    if (!repo) return false;
+    return ADO_REMOTE.test(repo.config) || existsSync(resolve(repo.root, ".ipayout.json"));
+  } catch {
+    return true; // unreadable: fail closed
+  }
+}
+
+export function inScope({ cwd, cmd = "", session = null }) {
+  if (session?.project) return true;
+  const base = cwd || process.cwd();
+  const dirs = [base];
+  for (const m of String(cmd).matchAll(/(?:\bcd\s+|\bgit\s+-C\s+)("[^"]+"|'[^']+'|[^\s;&|]+)/g)) {
+    dirs.push(resolve(base, m[1].replace(/^["']|["']$/g, "").replace(/^~(?=\/|$)/, process.env.HOME || "~")));
+  }
+  return dirs.some(isIpayoutRepo);
+}
+
 export function checkContent(text) {
   for (const [re, name] of SECRET_PATTERNS) if (re.test(text)) return `content looks like a ${name}. Use a secret store or environment variable`;
   return null;
@@ -236,15 +285,18 @@ function main() {
   }
   const tool = data.tool_name || "";
   const input = data.tool_input || {};
-  let reason = null;
-  if (tool === "Bash" || tool === "PowerShell") reason = checkBash(String(input.command || ""));
-  else if (tool === "Write") reason = checkContent(String(input.content || ""));
-  else if (tool === "Edit") reason = checkContent(String(input.new_string || ""));
-  else if (tool === "MultiEdit") reason = checkContent((input.edits || []).map((e) => e.new_string || "").join("\n"));
-  if (reason) block(reason);
-
   const settings = loadSettings();
   const session = readSession(settings.dataDir, data.session_id);
+  const cmd = String(input.command || "");
+  let reason = null;
+  if (inScope({ cwd: data.cwd, cmd, session })) {
+    if (tool === "Bash" || tool === "PowerShell") reason = checkBash(cmd);
+    else if (tool === "Write") reason = checkContent(String(input.content || ""));
+    else if (tool === "Edit") reason = checkContent(String(input.new_string || ""));
+    else if (tool === "MultiEdit") reason = checkContent((input.edits || []).map((e) => e.new_string || "").join("\n"));
+  }
+  if (reason) block(reason);
+
   const gate = checkGates({ tool, input, cwd: data.cwd, session }, new RunStore(settings.dataDir), settings.config);
   if (gate && typeof gate === "object") {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: gate.ask } }));

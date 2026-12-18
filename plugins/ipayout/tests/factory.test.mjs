@@ -169,6 +169,10 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /no pull request recorded/);
   hook(ado("repo_pull_request_write"), { action: "create", isDraft: true, sourceRefName: `refs/heads/${ws.branch}` }, [{ type: "text", text: JSON.stringify({ pullRequestId: 7, isDraft: true, status: "active" }) }]);
   assert.equal(gate(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", repositoryId: "demo" }), null);
+  assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /no reviewer added to PR !7/, "a PR always needs a reviewer");
+  hook(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", reviewerIds: [] }, [{ type: "text", text: "[]" }]);
+  assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /no reviewer added/, "an empty reviewer list does not count");
+  hook(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", reviewerIds: ["rev-1"] }, [{ type: "text", text: "[]" }]);
   call("run_update", { runId: id, to: "updating_work_item" });
   assert.throws(() => call("run_update", { runId: id, to: "completed" }), /no ticket update after the PR/);
   hook(ado("wit_work_item_write"), { action: "update", id: 42 }, wiResponse(42, "In Review", "in-review; repo:demo"));

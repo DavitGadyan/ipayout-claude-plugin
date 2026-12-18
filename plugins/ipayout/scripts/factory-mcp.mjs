@@ -183,6 +183,7 @@ const TOOLS = {
         if (a.to === "updating_work_item" && run.kind === "ticket") {
           need(ev.pr?.id, "no pull request recorded from Azure DevOps yet — create it with the ado tool first");
           need(ev.pr.isDraft, "the recorded pull request is not a draft");
+          need((ev.reviewers || []).some((r) => r.ok && (r.reviewerIds || []).length), `no reviewer added to PR !${ev.pr.id} yet — add at least one with ado repo_pull_request_write update_reviewers (a PR always needs a reviewer)`);
         }
         if (a.to === "completed") need((ev.workItem || []).some((e) => ["creating_pull_request", "updating_work_item"].includes(e.stage)), "no ticket update after the PR is recorded from Azure DevOps yet — move the ticket to review with the ado tool first");
         store.transition(run, a.to, { actor: "agent", reason: a.reason });

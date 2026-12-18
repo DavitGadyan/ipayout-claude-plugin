@@ -17,8 +17,15 @@ Report only what tools returned.
    concrete options, recommendation first, + "Ask the ticket author"). Answers → plan `clarifications` and the
    Clarified comment (`ado` `wit_work_item_comment_write`). "Ask the author" → Questions comment mentioning the
    author, tag `needs-info` (`wit_work_item_write` update, keep other tags), `run_update to: blocked`, stop.
-3. **Repository** → `run_update repo:{name} to: planning`. From the `repo:` tag; it must be one of the session's
-   repositories (else AskUserQuestion with those, then add the tag). Read its `CLAUDE.md`, `README.md`,
+3. **Repository** → `run_update repo:{name} to: planning`. From the `repo:` tag if it names one of the session's
+   repositories — then no question. Only one session repository → use it and say so. Otherwise **recommend**:
+   for each session repository read (read-only, `ado`) `README.md`, `CLAUDE.md`, `.ipayout.json` (`repo_file`),
+   its top-level folders (`repo_file` list_directory, not recursive), recent PR titles (`repo_pull_request` list,
+   top 10), and which repo similar earlier tickets went to (`wit_query` wiql on `repo:` tags + similar title words,
+   top 20). Match the ticket's stack, area words and folders against each repo. One AskUserQuestion (also in auto
+   mode — a wrong repo is costly): best match first with "(Recommended)", every option with a one-line reason from
+   that evidence (e.g. "Python/Flask, has /api, ticket #2 went here"); only session repositories, never a guess
+   from memory. Then add the `repo:<name>` tag (keep other tags). Read its `CLAUDE.md`, `README.md`,
    `.ipayout.json` and the relevant code with `ado` `repo_file` (read-only). Empty repo (no default branch) → stop:
    "ask a project admin to initialize the repository with a README".
 4. **Plan** → `run_update plan:{summary, acceptanceCriteria, clarifications, changes (exact files, one folder),
@@ -47,20 +54,27 @@ Report only what tools returned.
    **Reviewer candidates — only from Azure DevOps, never from memory, git or a guess:** the ticket's author
    (`System.CreatedBy`), people who reviewed recent PRs in this repo (`ado` `repo_pull_request` list, status All,
    top 20 → their reviewers), authors of recent commits to it (`ado` `repo_search_commits`, top 20), plus any
-   `reviewers` in the repo's `.ipayout.json`. Drop the signed-in user and duplicates; keep up to 4, most relevant first.
+   `reviewers` in the repo's `.ipayout.json`. Drop the signed-in user and duplicates; rank the rest by how often
+   they appear; keep up to 4, most relevant first. **Default reviewers** = `.ipayout.json` reviewers + the ticket's
+   author; if that is empty (e.g. the signed-in user wrote the ticket) → the top history candidate (most frequent
+   recent PR reviewer, else most frequent commit author). **A PR always gets at least one reviewer.**
    **ask** → one AskUserQuestion with two questions: "Push and open a draft PR?" (Push / Fix first / Not yet) and
-   "Who should review the PR?" (**multiSelect**, the candidates as options with where each came from; the user can
-   type another name in "Other" — resolve it with `ado` `core_get_identity_ids`; if several match, ask again).
-   Push → `run_approve gate: delivery`. **auto** → `run_approve gate: delivery` unless the critic blocked; reviewers
-   = the ticket's author (+ `.ipayout.json` reviewers); say so in the report.
+   "Who should review the PR?" (**multiSelect**, defaults first marked "(Recommended)", each with where it came
+   from; the user can type another name in "Other" — resolve it with `ado` `core_get_identity_ids`; if several
+   match, ask again). Push → `run_approve gate: delivery`. **auto** → `run_approve gate: delivery` unless the
+   critic blocked; reviewers = the defaults; say who and where they came from in the report.
+   **No candidate at all** (new repo, the user is its only contributor) → ask "Who should review the PR?" even in
+   auto mode (type a name in "Other", resolved as above). Never open a PR without a reviewer.
 10. **Deliver** — `factory` `delivery_files` (adds the change record; returns the changed files) → `ado`
     `repo_file_write` for each file, one at a time, with `content: "@ipayout:file"` — **never paste file contents**;
     the plugin inserts the exact reviewed file → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
     `isDraft: true`, source = run branch, target = default branch, title `#<id> <title>`, `workItems: "<id>"`,
     description (ticket, changes, checks with exit codes, review, critic points, risks, run id).
-    Reviewers = the people chosen in step 9 (auto mode: the ticket's author). Look each one up with
-    `ado` `core_get_identity_ids`, add them (`repo_pull_request_write` update_reviewers, add) and @mention them in
-    a PR comment (`repo_pull_request_thread_write` create). No reviewer chosen → leave the PR without reviewers and say so.
+    Reviewers = the people chosen in step 9 (auto mode: the defaults). Look each one up with
+    `ado` `core_get_identity_ids`, add them (`repo_pull_request_write` update_reviewers, add, `reviewerIds`) and
+    @mention them in a PR comment (`repo_pull_request_thread_write` create; for a history-based default add
+    "chosen from recent activity in this repo"). Adding fails → show the Azure DevOps error and stop; the factory
+    refuses to move on until at least one reviewer is recorded on the PR.
     `run_update to: updating_work_item`. Ticket: State = first **Resolved**-category state if the type has one,
     tags `-claude-active +in-review`, comment with the PR link (`wit_work_item_write`, `wit_work_item_comment_write`).
     `run_update to: completed` → show `factory` `run_get` report verbatim.
