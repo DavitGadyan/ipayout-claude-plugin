@@ -7,11 +7,16 @@ description: Start an ipayout session - sign in to Azure DevOps through the ado 
 
 Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md`.
 
-1. **Prerequisites** — `factory` `status`. `ready: false` → show the `fix` of each `prerequisites` item with
-   `ok: false`, offer `/ipayout:setup` (it installs what is missing), stop. No `factory` tools at all → Node.js is
-   missing or Claude must be restarted: run `/ipayout:setup` step 1.
-2. **Sign in** — tell the user: "A Microsoft sign-in window may open in your browser — sign in with your work
-   account." Then call `ado` `core_list_projects`. The first `ado` call opens Microsoft's sign-in (the plugin never
+1. **Prerequisites** — `factory` `status`. Stop only when the organization is not set ("Plugins → ipayout →
+   Configure → Azure DevOps organization") or Node.js is missing or older than 20 (→ `/ipayout:setup`). Any other
+   `prerequisites` item with `ok: false` (Git, npx): show its `fix` in one line and **continue to the sign-in** —
+   it matters later for tickets, not for signing in. No `factory` tools at all → Node.js is missing or Claude was not
+   restarted after installing or updating: run `/ipayout:setup` step 1. `status` without a `prerequisites` list →
+   the plugin was updated while Claude was running: tell the user to restart Claude completely, then continue.
+2. **Sign in** — tell the user first: "A Microsoft sign-in opens in your browser — sign in with your work account.
+   If you don't see it, check the taskbar (Windows) or Dock (Mac) for the browser. If nothing appears within a
+   minute, press Stop and run `/ipayout:start` again." Then call `ado` `core_list_projects`. (On Windows the plugin
+   skips the Windows account pop-up, which often stayed hidden and made the sign-in wait forever.) The first `ado` call opens Microsoft's sign-in (the plugin never
    sees it); it lasts for this session only. Being signed in to Azure DevOps in a browser does not replace it.
    - `ado` tools missing or not connected → `factory` `status` → `adoServer`: show its `problem` and `fix` if set;
      otherwise "run `/ipayout:setup` — it downloads the Azure DevOps MCP server and reconnects it". Stop.

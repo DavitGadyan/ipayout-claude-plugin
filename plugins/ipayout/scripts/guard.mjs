@@ -332,8 +332,12 @@ function main(data) {
   }
 }
 
-/** Run the guard; an unexpected error blocks the call (exit 2) wherever the plugin's rules apply — Claude Code
- *  treats any other exit code as "go ahead". Elsewhere (a user's own projects) an error never stops their work. */
+/**
+ * Run the guard. An unexpected error blocks (exit 2; Claude Code treats any other code as "go ahead") only calls
+ * that can change something: Azure DevOps writes, and shell commands or file edits in i-payout work. Reads — the
+ * sign-in and project list of /ipayout:start included — and the plugin's own local tools are never stopped by an
+ * error in the guard, nor is anything in a user's other projects.
+ */
 export function runGuard(raw) {
   let data;
   try { data = JSON.parse(raw || "{}"); } catch { return; }
@@ -341,8 +345,9 @@ export function runGuard(raw) {
     main(data);
   } catch (e) {
     const tool = String(data.tool_name || "");
-    let applies = tool.startsWith("mcp__plugin_ipayout_");
-    if (!applies) {
+    let applies = false;
+    if (tool.startsWith("mcp__plugin_ipayout_ado__")) applies = ADO_WRITE.test(tool.split("__").pop());
+    else if (!tool.startsWith("mcp__plugin_ipayout_")) {
       try { applies = inScope({ cwd: data.cwd, cmd: String(data.tool_input?.command || ""), session: readSession(loadSettings().dataDir, data.session_id) }); } catch { applies = true; }
     }
     if (applies) block(`internal error (${e?.message || e}) — the call was stopped to stay safe. Tell the user; /ipayout:setup can help.`);

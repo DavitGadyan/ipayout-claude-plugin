@@ -60,6 +60,7 @@ do not use another Azure DevOps connection, do not edit the plugin. Stop and rep
 
 | Message contains | Tell the user |
 |---|---|
+| Sign-in call never returns (no window) | Windows account pop-up hidden → update to 5.7.2+ (browser sign-in); user presses Stop, then `/ipayout:start` again. |
 | `Connection closed`, factory or ado tools missing | Node.js missing or Claude started before it was installed → `/ipayout:setup`, then quit Claude completely and reopen it. |
 | `Failed to fetch tenant`, `x-vss-resourcetenant` | The organization name is wrong → Plugins → ipayout → Configure (exactly the part after dev.azure.com/). |
 | `AADSTS65001`, `AADSTS90094`, "admin approval" | The company must approve the sign-in once → ask the Microsoft Entra admin (docs/COMPANY_SETUP.md step 2). |

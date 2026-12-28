@@ -196,8 +196,13 @@ test("delivery fails closed: links, secrets, other repositories and internal err
   } else t.diagnostic("symbolic-link case skipped: this account may not create symbolic links");
   writeFileSync(join(d.data, "sessions", "S1.json"), '{"org":"acme","proj'); // a half-written session file
   const torn = d.write("/a.txt");
-  assert.equal(torn.status, 2, "an internal error blocks Azure DevOps calls");
+  assert.equal(torn.status, 2, "an internal error blocks Azure DevOps writes");
   assert.match(torn.stderr, /internal error/);
+  const signIn = spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ session_id: "S1", cwd: d.base, tool_name: "mcp__plugin_ipayout_ado__core_list_projects", tool_input: {} }),
+    encoding: "utf8", env: { ...process.env, IPAYOUT_DATA_DIR: d.data, IPAYOUT_ADO_ORG: "acme" },
+  });
+  assert.equal(signIn.status, 0, "an internal error never blocks the sign-in / project list (reads)");
   const elsewhere = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ session_id: "S1", cwd: tmpdir(), tool_name: "Bash", tool_input: { command: "ls" } }), encoding: "utf8", env: { ...process.env, IPAYOUT_DATA_DIR: mkdtempSync(join(tmpdir(), "ipayout-x-")) } });
   assert.equal(elsewhere.status, 0, "outside i-payout work the guard never stops the user");
 });
@@ -272,4 +277,36 @@ test("antivirus: no plugin file contains attack-like samples written out in full
   };
   walk(repo);
   assert.deepEqual(hits, [], "build such samples from pieces in tests/samples.mjs");
+});
+
+test("sign-in path: the ado launcher keeps the start method that signed in on Windows and macOS (5.6.3)", async () => {
+  const src = readFileSync(fileURLToPath(new URL("../scripts/ado-mcp.mjs", import.meta.url)), "utf8");
+  assert.match(src, /spawn\(isWin \? "npx\.cmd" : "npx",/, "npx.cmd on Windows, npx elsewhere");
+  assert.match(src, /\{ stdio: "inherit", shell: isWin, env \}\);/, "all input/output straight to Claude; shell on Windows");
+  assert.match(src, /"--authentication", "interactive"/);
+  const { ADO_MCP_VERSION, npxCommand } = await import("../scripts/lib/prereqs.mjs");
+  assert.equal(src.match(/const VERSION = "([^"]+)"/)[1], ADO_MCP_VERSION, "setup downloads the same server version");
+  const npx = npxCommand();
+  assert.deepEqual([npx.cmd, npx.shell], process.platform === "win32" ? ["npx.cmd", true] : ["npx", false], "setup uses the same npx");
+});
+
+test("sign-in path: without the organization the launcher stops at once and says why", () => {
+  const LAUNCHER = fileURLToPath(new URL("../scripts/ado-mcp.mjs", import.meta.url));
+  const data = mkdtempSync(join(tmpdir(), "ipayout-ado-"));
+  const r = spawnSync(process.execPath, [LAUNCHER], { encoding: "utf8", env: { ...process.env, IPAYOUT_DATA_DIR: data, IPAYOUT_ADO_ORG: "${user_config.ado_org}" } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /Azure DevOps organization/);
+  assert.equal(JSON.parse(readFileSync(join(data, "ado-mcp.json"), "utf8")).state, "failed");
+});
+
+test("sign-in on Windows: the account pop-up is skipped, so Microsoft's server opens the browser sign-in", () => {
+  const hook = new URL("../scripts/lib/no-broker.mjs", import.meta.url).href;
+  const probe = `import("@azure/msal-node-extensions").then(() => console.log("LOADED"), (e) => console.log(e.code, e.message)); import("node:path").then(() => console.log("OTHER-OK"))`;
+  const r = spawnSync(process.execPath, [`--import=${hook}`, "--input-type=module", "-e", probe], { encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /ERR_MODULE_NOT_FOUND ipayout: @azure\/msal-node-extensions disabled/, "only the broker module is refused");
+  assert.match(r.stdout, /OTHER-OK/, "everything else loads normally");
+  const src = readFileSync(fileURLToPath(new URL("../scripts/ado-mcp.mjs", import.meta.url)), "utf8");
+  assert.match(src, /IPAYOUT_ADO_BROKER \|\| \(isWin \? "off" : "on"\)/, "off by default on Windows only");
+  assert.match(src, /--import=\$\{hook\}/);
 });

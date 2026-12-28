@@ -137,6 +137,7 @@ Run **`/ipayout:setup`** first — it finds most problems and says what to do. C
 | "ipayout is not ready on this computer" when a session starts | Follow the message, or run `/ipayout:setup`. |
 | "Connection closed", or the ipayout tools are missing | Install Node.js (step 1), then restart Claude (step 2). |
 | No sign-in window | Run `/ipayout:setup`; it downloads and reconnects the Azure DevOps connection. On Linux a desktop browser must be the default browser. |
+| Sign-in waits and nothing happens (Windows) | Update to 5.7.2 or later: the sign-in then always opens in the browser (check the taskbar). Press Stop and run `/ipayout:start` again. |
 | "organization name" / "Failed to fetch tenant" | The organization setting is wrong (step 4). |
 | The sign-in asks for **admin approval** | Your company must approve it once — ask your Microsoft Entra admin. |
 | "personal account" | Sign in with your work account. |

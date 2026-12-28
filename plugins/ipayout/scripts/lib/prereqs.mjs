@@ -1,8 +1,8 @@
 // What ipayout needs on this computer, checked the same way by the SessionStart hook, the factory (`status`,
 // `setup_install`) and the `ado` launcher, each problem with a plain-language fix. No company values.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 export const ADO_MCP_PACKAGE = "@azure-devops/mcp";
 export const ADO_MCP_VERSION = "2.11.1";
@@ -40,18 +40,10 @@ const GUIDE = platformGuide();
 export const RESTART = GUIDE.restart;
 export const INSTALL = GUIDE.install;
 
-/**
- * npx, found next to the running node where possible, so the Azure DevOps server starts even when Claude's PATH
- * is stale. On Windows this runs npm's own npx-cli.js with node: no npx.cmd, no cmd.exe, no argument quoting.
- */
-export function npxCommand(execPath = process.execPath) {
-  const dir = dirname(execPath);
-  if (PLATFORM === "win32") {
-    const cli = join(dir, "node_modules", "npm", "bin", "npx-cli.js");
-    return existsSync(cli) ? { cmd: execPath, pre: [cli], shell: false } : { cmd: "npx.cmd", pre: [], shell: true };
-  }
-  const local = join(dir, "npx");
-  return { cmd: existsSync(local) ? local : "npx", pre: [], shell: false };
+/** npx exactly as the `ado` launcher starts it (the 5.6.3 method that signs in on Windows and macOS):
+ *  npx.cmd through the shell on Windows, npx elsewhere. */
+export function npxCommand() {
+  return PLATFORM === "win32" ? { cmd: "npx.cmd", pre: [], shell: true } : { cmd: "npx", pre: [], shell: false };
 }
 
 export const adoServerArgs = (org) => ["-y", `${ADO_MCP_PACKAGE}@${ADO_MCP_VERSION}`, org, "-d", ...ADO_MCP_DOMAINS, "--authentication", "interactive"];
@@ -88,9 +80,9 @@ export function checkPrereqs({ org } = {}) {
     ? { name: "Git", ok: true, detail: g.stdout.trim() }
     : { name: "Git", ok: false, detail: "not found by Claude", fix: `Install Git: ${INSTALL.git}. ${RESTART}` });
   const npx = npxCommand();
-  const npxFound = npx.pre.length ? true : spawnSync(npx.cmd, ["--version"], { encoding: "utf8", timeout: 15_000, shell: npx.shell }).status === 0;
+  const npxFound = spawnSync(npx.cmd, ["--version"], { encoding: "utf8", timeout: 15_000, shell: npx.shell }).status === 0;
   out.push(npxFound
-    ? { name: "npx (starts the Azure DevOps MCP server)", ok: true, detail: npx.pre[0] || npx.cmd }
+    ? { name: "npx (starts the Azure DevOps MCP server)", ok: true, detail: npx.cmd }
     : { name: "npx (starts the Azure DevOps MCP server)", ok: false, detail: "not found", fix: `Reinstall Node.js LTS (it includes npm and npx): ${INSTALL.node}. ${RESTART}` });
   out.push(org
     ? { name: "Azure DevOps organization", ok: true, detail: org }

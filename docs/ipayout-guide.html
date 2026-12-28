@@ -188,7 +188,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 
 <header class="top">
   <div class="top-inner">
-    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.7.1</span></div>
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.7.2</span></div>
     <h1>Install and use guide</h1>
     <p class="lead">ipayout turns an Azure Boards ticket into a tested, independently reviewed <strong>draft pull request</strong> with Claude. You approve the plan and the delivery; a person always merges.</p>
     <ul class="facts">
@@ -387,7 +387,7 @@ git --version</code></pre></div>
       <h2><span class="num">04</span>Every session</h2>
       <ol class="steps">
         <li class="step"><h3>Type <code>/ipayout:start</code></h3><p>This connects Claude to Azure DevOps for this session.</p></li>
-        <li class="step"><h3>Sign in with your work account</h3><p>A Microsoft sign-in opens in your browser. Being signed in to Azure DevOps in your browser is not enough — this sign-in is for Claude. It lasts for this session only and ends when you close it.</p></li>
+        <li class="step"><h3>Sign in with your work account</h3><p>A Microsoft sign-in opens in your browser (if it does not come to the front, check the taskbar or Dock). Being signed in to Azure DevOps in your browser is not enough — this sign-in is for Claude. It lasts for this session only and ends when you close it.</p></li>
         <li class="step"><h3>Pick your project</h3><p>You only see projects you have access to. Every later step is limited to that project and its repositories.</p></li>
         <li class="step"><h3>Start working</h3><p>Type <code>/ipayout:board</code> to see what needs attention, then <code>/ipayout:ticket 123</code> — or just say <em>“implement the next ticket”</em>.</p></li>
       </ol>
@@ -517,6 +517,7 @@ git --version</code></pre></div>
           <tbody>
             <tr><td>“ipayout is not ready on this computer” when a session starts</td><td>Follow the message, or run <code>/ipayout:setup</code>.</td></tr>
             <tr><td>“Connection closed”, or the ipayout tools are missing</td><td>Install Node.js (<a href="#step-tools">step 1</a>), then restart Claude (<a href="#step-restart">step 2</a>).</td></tr>
+            <tr><td>Sign-in waits and nothing happens (Windows)</td><td>Update to 5.7.2 or later: the sign-in then always opens in the browser — check the taskbar. Press Stop and run <code>/ipayout:start</code> again.</td></tr>
             <tr><td>No sign-in window opens</td><td>Run <code>/ipayout:setup</code> — it downloads and reconnects the Azure DevOps connection. On Linux a desktop browser must be the default browser.</td></tr>
             <tr><td>“Failed to fetch tenant” or a wrong organization</td><td>The organization setting is wrong (<a href="#step-settings">step 4</a>): exactly the part after <code>dev.azure.com/</code>.</td></tr>
             <tr><td>The sign-in asks for admin approval (AADSTS65001, AADSTS90094)</td><td>Your company must approve it once — ask your Microsoft Entra admin.</td></tr>
@@ -557,7 +558,7 @@ git --version</code></pre></div>
   </main>
 </div>
 
-<footer>ipayout v5.7.1 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
+<footer>ipayout v5.7.2 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
 
 <script>
 (function () {
