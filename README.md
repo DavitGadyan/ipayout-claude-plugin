@@ -52,8 +52,10 @@ Linux tabs, copy buttons, printable).
 | Command | What it does |
 |---|---|
 | `/ipayout:start` | Microsoft sign-in, pick a project you can access, limit the session to it |
-| `/ipayout:board` | Eligible tickets, work in progress, answered questions, draft PRs |
-| `/ipayout:ticket [id]` | One ticket → approved plan → tested, reviewed draft PR |
+| `/ipayout:board` | Your tickets, unassigned ones (also off-board and Tasks), work in progress, answered questions, draft PRs |
+| `/ipayout:ticket [id]` | One ticket → approved plan → tested, reviewed draft PR (no id: your tickets first, then unassigned) |
+| `/ipayout:new <change>` | Create a work item (you choose type and assignee, approve the draft), then implement it |
+| `/ipayout:triage` | Suggest the right state for every open work item; you approve; Claude sets them |
 | `/ipayout:pr-fix <repo> <pr>` | Act on PR review comments |
 | `/ipayout:runs` · `/ipayout:history` | Run audit trail, resume/cancel · every request by requester |
 | `/ipayout:setup` · `/ipayout:admin` | Install and check everything · company setup checklist |

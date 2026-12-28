@@ -3,7 +3,7 @@
 // no credentials. Azure Boards/Repos are used through Microsoft's remote Azure DevOps MCP server (`ado`), signed in
 // per user by Claude. The factory owns the session context, the run state machine with its gates, the isolated
 // local scratch workspace (filled and delivered through the ado MCP), allowlisted checks, diff, change record, audit.
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -12,6 +12,7 @@ import { RunError, RunStore, TERMINAL } from "./lib/runs.mjs";
 import { validateContext } from "./lib/session.mjs";
 import { FILL, ticketUpdatedDuring } from "./lib/evidence.mjs";
 import { ADO_MCP_PACKAGE, ADO_MCP_VERSION, checkPrereqs, installAdoServer, readAdoStatus } from "./lib/prereqs.mjs";
+import { buildDraftFields, isApprovalId, newApprovalId, triageUpdateCall, validateTriageChanges } from "./lib/approvals.mjs";
 import { readLedgerDir, writeLedger } from "./lib/ledger.mjs";
 import * as G from "./lib/git.mjs";
 
@@ -19,6 +20,11 @@ const settings = loadSettings();
 const store = new RunStore(settings.dataDir);
 const policy = settings.config;
 let session = null; // chosen by the user in this Claude session (memory only)
+let triageProposal = null; // the last board triage proposal (memory only; approved with triage_approve)
+let ticketDraft = null; // the last new-ticket draft (memory only; approved with ticket_draft_approve)
+const rand = () => randomBytes(3).toString("hex");
+const minutesOld = (t) => (Date.now() - t) / 60_000;
+const activeRunIds = (s) => store.list({ active: true }).filter((r) => sameRepo(r.org, s.org) && sameRepo(r.project, s.project)).map((r) => r.workItemId);
 
 const LEDGER_DIR = policy.ledger?.dir || "changes";
 const hashDiff = (run) => createHash("sha256").update(G.diff(run, { exclude: [LEDGER_DIR] })).digest("hex").slice(0, 16);
@@ -116,11 +122,118 @@ const TOOLS = {
     },
   },
 
+  // ---------- board status triage (/ipayout:triage): propose → the user approves → one update per approved change
+  triage_propose: {
+    description: "Board triage, step 1: record the suggested state changes for open work items of this session's project, read just before with ado (wit_work_item get_batch incl. System.TeamProject, get_type). Each change: {id, title, type, assignee, from (current state), to (suggested state of that type), toCategory (category of `to`: Proposed | InProgress | Resolved — Completed/Removed are human actions), rev (revision as read), reason (one line)}. Keeps one proposal; show the returned rows to the user, then triage_approve with the ids the user chose.",
+    schema: { changes: { type: "array" }, missingColumns: { type: "array", description: "[{team, state, type}] states with open items but no board column" }, total: { type: "number" }, required: ["changes"] },
+    run(a) {
+      const s = needSession();
+      const changes = validateTriageChanges(a.changes, policy, activeRunIds(s));
+      triageProposal = { proposalId: `p-${Date.now()}-${rand()}`, at: Date.now(), project: s.project, changes, missingColumns: Array.isArray(a.missingColumns) ? a.missingColumns.slice(0, 50) : [] };
+      return {
+        proposalId: triageProposal.proposalId, project: s.project, count: changes.length, reviewed: a.total ?? null, changes,
+        rows: changes.map((c) => `#${c.id} · ${c.title} · ${c.type} · ${c.assignee || "unassigned"} · ${c.from} → ${c.to} · ${c.reason}`),
+        missingColumns: triageProposal.missingColumns,
+        next: "Show one table. AskUserQuestion: Apply all / Choose (multi-select) / None — always ask, also in auto mode. Then triage_approve {proposalId, ids}: Claude Code shows the exact changes and the user confirms with Allow.",
+      };
+    },
+  },
+
+  triage_approve: {
+    description: "Board triage, step 2: record the USER's approval of some or all proposed changes (only after they chose in the question dialog). Returns the approval and the exact ado wit_work_item_write update calls — send each exactly as given, one at a time, never retried. ids: [] withdraws an earlier approval.",
+    schema: { proposalId: { type: "string" }, ids: { type: "array", items: { type: "number" } }, required: ["proposalId", "ids"] },
+    run(a) {
+      const s = needSession();
+      need(triageProposal && triageProposal.proposalId === a.proposalId && sameRepo(triageProposal.project, s.project), "no such proposal in this project — run triage_propose again");
+      need(minutesOld(triageProposal.at) <= (policy.triage?.approval_minutes || 30), "the proposal is too old — read the items again and propose again");
+      const ids = (a.ids || []).map(Number);
+      need(new Set(ids).size === ids.length, "an id is listed twice");
+      const unknown = ids.filter((id) => !triageProposal.changes.some((c) => c.id === id));
+      need(!unknown.length, `not in the proposal: ${unknown.map((i) => `#${i}`).join(", ")}`);
+      const changes = triageProposal.changes.filter((c) => ids.includes(c.id));
+      const approvalId = newApprovalId("triage", rand());
+      const approvedBy = session.user?.email || "the signed-in Azure DevOps user";
+      store.audit(approvalId, { actor: "user", event: "triage_approved", approvedBy, changes, missingColumns: triageProposal.missingColumns });
+      triageProposal = null;
+      return {
+        approval: { kind: "triage", approvalId, org: s.org, project: s.project, approvedBy, changes },
+        apply: changes.map((c) => triageUpdateCall(s.project, c)),
+        how: changes.length
+          ? "For each entry of apply: ado wit_work_item_write with exactly that input, one at a time. A blocked or failed call: show the message and go on with the next — never retry. Then triage_report {approvalId}."
+          : "Approval withdrawn — nothing will be changed.",
+      };
+    },
+  },
+
+  triage_report: {
+    description: "Board triage, step 3: what really changed, from the recorded Azure DevOps responses only: applied, failed and not sent, plus board columns to add. Read-only.",
+    schema: { approvalId: { type: "string" }, required: ["approvalId"] },
+    run(a) {
+      need(isApprovalId(a.approvalId) && a.approvalId.startsWith("triage-"), "not a triage approval id");
+      const log = store.readAudit(a.approvalId, 1000);
+      const approved = log.find((e) => e.event === "triage_approved");
+      need(approved, "no such approval");
+      const results = new Map(log.filter((e) => e.event === "triage_applied").map((e) => [e.id, e]));
+      const row = (c) => ({ id: c.id, title: c.title, from: c.from, to: c.to });
+      return {
+        applied: approved.changes.filter((c) => results.get(c.id)?.ok).map((c) => ({ ...row(c), boardColumn: results.get(c.id).boardColumn || "(no column — hidden on the board)" })),
+        failed: approved.changes.filter((c) => results.has(c.id) && !results.get(c.id).ok).map((c) => ({ ...row(c), error: results.get(c.id).error })),
+        notSent: approved.changes.filter((c) => !results.has(c.id)).map(row),
+        missingColumns: approved.missingColumns || [],
+      };
+    },
+  },
+
+  // ---------- new ticket (/ipayout:new): draft → the user approves → one create
+  ticket_draft: {
+    description: "New work item, step 1: build the exact new work item from the user's request (after asking type and assignee). {workItemType, title, description (user's words), acceptanceCriteria[] (never invented), repo (a session repository → tag repo:<name>), assignee {kind: me|unassigned|person, value: email for person}, descriptionField? ('System.Description' | 'Microsoft.VSTS.TCM.ReproSteps' for bugs), acceptanceField? (null when the type has no Microsoft.VSTS.Common.AcceptanceCriteria), format? (Markdown|Html), priority? (1-4), areaPath?, iterationPath? (inside the project)}. Show the preview; then ticket_draft_approve.",
+    schema: {
+      workItemType: { type: "string" }, title: { type: "string" }, description: { type: "string" }, acceptanceCriteria: { type: "array", items: { type: "string" } },
+      repo: { type: "string" }, assignee: { type: "object" }, descriptionField: { type: "string" }, acceptanceField: { type: ["string", "null"] },
+      format: { type: "string", enum: ["Markdown", "Html"] }, priority: { type: "number" }, areaPath: { type: "string" }, iterationPath: { type: "string" },
+      required: ["workItemType", "title", "description", "acceptanceCriteria", "repo", "assignee"],
+    },
+    run(a) {
+      const s = needSession();
+      const repo = sessionRepo(a.repo);
+      const built = buildDraftFields(a, { project: s.project, user: s.user, repo: repo.name, policy });
+      ticketDraft = { draftId: `d-${Date.now()}-${rand()}`, at: Date.now(), project: s.project, workItemType: built.workItemType, title: a.title.trim(), fields: built.fields, assignee: a.assignee };
+      return {
+        draftId: ticketDraft.draftId,
+        preview: { project: s.project, type: built.workItemType, title: ticketDraft.title, assignee: a.assignee?.kind === "me" ? s.user?.email : a.assignee?.kind === "person" ? a.assignee.value : "unassigned", fields: built.fields.map((f) => ({ name: f.name, value: String(f.value).slice(0, 600) })) },
+        next: "Show the preview, then ticket_draft_approve {draftId, title, workItemType}: Claude Code shows the draft and the user confirms with Allow (Deny → ask what to change).",
+      };
+    },
+  },
+
+  ticket_draft_approve: {
+    description: "New work item, step 2: record the USER's approval of the draft (only after they chose Create). Returns the exact ado wit_work_item_write create call — send it once, exactly as given.",
+    schema: { draftId: { type: "string" }, title: { type: "string" }, workItemType: { type: "string" }, required: ["draftId", "title", "workItemType"] },
+    run(a) {
+      const s = needSession();
+      need(ticketDraft && ticketDraft.draftId === a.draftId && sameRepo(ticketDraft.project, s.project), "no such draft in this project — run ticket_draft again");
+      need(a.title === ticketDraft.title && a.workItemType === ticketDraft.workItemType, "title and type must be exactly the draft's (as shown to the user)");
+      need(minutesOld(ticketDraft.at) <= (policy.new_ticket?.approval_minutes || 10), "the draft is too old — draft it again");
+      const approvalId = newApprovalId("create", rand());
+      const approvedBy = session.user?.email || "the signed-in Azure DevOps user";
+      const { workItemType, fields } = ticketDraft;
+      store.audit(approvalId, { actor: "user", event: "create_approved", approvedBy, workItemType, title: ticketDraft.title });
+      ticketDraft = null;
+      return {
+        approval: { kind: "create", approvalId, org: s.org, project: s.project, workItemType, fields, approvedBy },
+        call: { action: "create", project: s.project, workItemType, fields },
+        how: "ado wit_work_item_write with exactly `call`, once. The plugin reports the new id; then follow /ipayout:ticket for it.",
+      };
+    },
+  },
+
   session_set: {
     description: "Set this session's context after the user signed in to Azure DevOps (ado MCP) and chose an organization and project: {org, project, user, repos:[{name,id,remoteUrl,defaultBranch}]} — only repositories the ado MCP listed for this user. `user` {name,email} only as returned by Azure DevOps for @Me (never from git config or a guess); omit it if Azure DevOps has not reported it yet. Every later step is limited to this context.",
     schema: { org: { type: "string" }, project: { type: "string" }, user: { type: "object" }, repos: { type: "array" }, required: ["org", "project", "repos"] },
     run(a) {
       session = validateContext(a);
+      triageProposal = null; // proposals and drafts belong to the project they were made for
+      ticketDraft = null;
       return { session, note: "Context set for this session only. Nothing is stored about the sign-in." };
     },
   },
@@ -250,8 +363,8 @@ const TOOLS = {
           next: !repo ? ["set the repository first"] : repo.defaultBranch ? [
             run.kind === "pr_fix" ? "the PR branch already exists" : `ado repo_create_branch: repositoryId ${repo.id || repo.name}, branchName ${run.plannedBranch}, sourceBranchName ${G.stripRef(repo.defaultBranch)}`,
             run.kind === "ticket"
-              ? (me(run) ? `ado wit_work_item_write update #${run.workItemId}: in-progress state of its type, add tag claude-active, AssignedTo ${me(run).email}`
-                : `ado wit_work_item_write update #${run.workItemId}: in-progress state of its type, add tag claude-active; then a second update setting AssignedTo to the System.ChangedBy uniqueName from that response (= the signed-in user)`)
+              ? (me(run) ? `ado wit_work_item_write update #${run.workItemId}: if its state is in the Proposed category → the first InProgress-category state of its type (else keep its state — never move it back), add tag claude-active, AssignedTo ${me(run).email}`
+                : `ado wit_work_item_write update #${run.workItemId}: if its state is in the Proposed category → the first InProgress-category state of its type (else keep its state — never move it back), add tag claude-active; then a second update setting AssignedTo to the System.ChangedBy uniqueName from that response (= the signed-in user)`)
               : "no ticket move needed",
             "then factory workspace_prepare",
           ] : ["repository is empty: factory repo_initialize first (plan.initializeRepo), then create the branch"],

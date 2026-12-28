@@ -96,8 +96,10 @@ or with the one thing to do next.
 
 | Command | What it does |
 |---|---|
-| `/ipayout:board` | Tickets that need attention |
-| `/ipayout:ticket 123` | Takes ticket 123 to a draft pull request (or say *"implement the next ticket"*) |
+| `/ipayout:board` | Your tickets, unassigned ones (also Tasks and items the board hides) and what needs attention |
+| `/ipayout:ticket 123` | Takes ticket 123 to a draft pull request. Without a number: shows your tickets first, then unassigned ones, and asks which |
+| `/ipayout:new <change>` | Creates a new work item (asks the type and who it is for, you approve the draft), then implements it |
+| `/ipayout:triage` | Suggests the right state for every open work item; after you approve, Claude sets them |
 | `/ipayout:pr-fix <repo> <pr>` | Handles review comments on a pull request |
 | `/ipayout:runs` | Shows, resumes or cancels unfinished work |
 | `/ipayout:history` | Shows delivered tickets, by who asked for them |
@@ -144,6 +146,7 @@ Run **`/ipayout:setup`** first — it finds most problems and says what to do. C
 | Proxy, network or **certificate** errors | Ask IT for the proxy address or the company root certificate; `/ipayout:setup` shows the exact commands. |
 | "Filename too long" (Windows) | Update the plugin to 5.7.0 or later. |
 | Antivirus quarantines or locks a plugin file | Update the plugin to 5.7.1 or later. If it still happens, ask IT to allow Claude's plugin folder (`.claude/plugins` in your home folder). |
+| A ticket disappears from the board while Claude works on it | The board has no column for its new state (e.g. only *Open* and *Done*). Board settings → Columns → add **In Progress** mapped to that state (and **In Review** for the review state). `/ipayout:admin` gives the clicks. |
 | Your project is missing from the list | Ask the project admin to give you access. |
 | "Blocked by i-payout guard" | A safety rule stopped an action — that is intended. Claude explains which one. |
 

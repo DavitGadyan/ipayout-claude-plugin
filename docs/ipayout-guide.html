@@ -188,7 +188,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 
 <header class="top">
   <div class="top-inner">
-    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.7.2</span></div>
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.8.0</span></div>
     <h1>Install and use guide</h1>
     <p class="lead">ipayout turns an Azure Boards ticket into a tested, independently reviewed <strong>draft pull request</strong> with Claude. You approve the plan and the delivery; a person always merges.</p>
     <ul class="facts">
@@ -402,8 +402,10 @@ git --version</code></pre></div>
           <tbody>
             <tr><td><code>/ipayout:start</code></td><td>Sign in and choose a project. Run first in every session.</td></tr>
             <tr><td><code>/ipayout:setup</code></td><td>Install and check everything on this computer and for your account.</td></tr>
-            <tr><td><code>/ipayout:board</code></td><td>Tickets that need attention: ready to start, in progress, waiting for the author, in review.</td></tr>
-            <tr><td><code>/ipayout:ticket 123</code></td><td>Take ticket 123 to a tested, reviewed draft pull request.</td></tr>
+            <tr><td><code>/ipayout:board</code></td><td>Your tickets, unassigned ones (also Tasks and items the board hides), in progress, waiting for the author, in review.</td></tr>
+            <tr><td><code>/ipayout:ticket 123</code></td><td>Take ticket 123 to a tested, reviewed draft pull request. Without a number: your tickets first, then unassigned ones — Claude asks which.</td></tr>
+            <tr><td><code>/ipayout:new &lt;change&gt;</code></td><td>Create a new work item — Claude asks the type and who it is for, you approve the draft — then implement it.</td></tr>
+            <tr><td><code>/ipayout:triage</code></td><td>Claude suggests the right state for every open work item; after you approve, it sets them (never Done/Closed).</td></tr>
             <tr><td><code>/ipayout:pr-fix &lt;repo&gt; &lt;pr&gt;</code></td><td>Act on review comments on a pull request.</td></tr>
             <tr><td><code>/ipayout:runs</code></td><td>Show, resume or cancel unfinished work, with its audit trail.</td></tr>
             <tr><td><code>/ipayout:history</code></td><td>Delivered tickets, grouped by who asked for them. Exports CSV or Markdown.</td></tr>
@@ -418,7 +420,7 @@ git --version</code></pre></div>
       <h2><span class="num">06</span>Working on a ticket</h2>
       <p class="sub">What happens after <code>/ipayout:ticket</code>. Claude shows each stage as <code>[n/10 Stage]</code>. Blue stages wait for you.</p>
       <ol class="flow">
-        <li><span class="dot">1</span><h4>Ticket</h4><p>Claude reads the ticket and its comments. It stops if the ticket is done or someone else has claimed it.</p></li>
+        <li><span class="dot">1</span><h4>Ticket <span class="pill ask">may ask you</span></h4><p>Without a number, Claude shows who is signed in and offers your tickets first, then unassigned ones in any open state (also Tasks and items the board hides). A ticket already past To Do keeps its state. It stops if the ticket is done or someone else has it.</p></li>
         <li><span class="dot">2</span><h4>Clarify <span class="pill ask">may ask you</span></h4><p>Anything unclear becomes a short question with options — or, if you choose, a question to the ticket's author.</p></li>
         <li><span class="dot">3</span><h4>Repository <span class="pill ask">may ask you</span></h4><p>Taken from the ticket's <code>repo:</code> tag. Without one, Claude compares your repositories and recommends the best match.</p></li>
         <li class="you"><span class="dot">4</span><h4>Plan <span class="pill you">you approve</span></h4><p>Claude writes the plan: changes, files, checks, risks. A critic challenges it. Nothing changes before you approve.</p></li>
@@ -490,6 +492,7 @@ git --version</code></pre></div>
           <p>Each user still enters the organization once. To control updates, fork the repository and give users your copy.</p>
         </li>
         <li class="step"><h3>“In Review” board state (recommended)</h3><p>Organization settings → Process → your process → <em>Create inherited process</em> → each ticket type → States → New state <strong>In Review</strong>, category <strong>Resolved</strong> → switch the project to the inherited process.</p></li>
+        <li class="step"><h3>Board columns for every state</h3><p>A card shows on the board only when its state has a column. With only <em>Open</em> and <em>Done</em>, a ticket disappears as soon as Claude starts on it. Boards → Boards → the team's board → gear icon (Board settings) → <strong>Columns</strong> → <strong>+ Add column</strong> <em>In Progress</em>, mapped to the in-progress state (for example Doing, Active or Development) → <strong>+ Add column</strong> <em>In Review</em>, mapped to the review state → order Open → In Progress → In Review → Done → <strong>Save</strong>.</p></li>
       </ol>
     </section>
 
@@ -528,6 +531,7 @@ git --version</code></pre></div>
             <tr><td>Certificate error (SELF_SIGNED_CERT_IN_CHAIN)</td><td>Ask IT for the company root certificate, set the environment variable <code>NODE_EXTRA_CA_CERTS</code> to its file, restart Claude.</td></tr>
             <tr><td>“Filename too long” (Windows)</td><td>Update the plugin to 5.7.0 or later.</td></tr>
             <tr><td>Antivirus quarantines or locks a plugin file</td><td>Update the plugin to 5.7.1 or later. If it still happens, ask IT to allow Claude's plugin folder (<code>.claude\plugins</code> in your home folder).</td></tr>
+            <tr><td>A ticket disappears from the board while Claude works on it</td><td>The board has no column for its new state (for example only <em>Open</em> and <em>Done</em>). Board settings → Columns → add <strong>In Progress</strong> mapped to that state, and <strong>In Review</strong> for the review state. <code>/ipayout:admin</code> gives the clicks.</td></tr>
             <tr><td>Your project is missing from the list</td><td>Ask the project admin to give you access.</td></tr>
             <tr><td>“Branch … not created” or a permission error</td><td>You lack Contribute or Create branch on that repository — ask the project admin.</td></tr>
             <tr><td>“The MCP can only create or update files”</td><td>Deleting, renaming and binary files are done by a person in the pull request.</td></tr>
@@ -558,7 +562,7 @@ git --version</code></pre></div>
   </main>
 </div>
 
-<footer>ipayout v5.7.2 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
+<footer>ipayout v5.8.0 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
 
 <script>
 (function () {

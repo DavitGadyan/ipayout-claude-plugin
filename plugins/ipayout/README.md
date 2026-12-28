@@ -5,7 +5,8 @@ Code tab of Claude Desktop. Everything in Azure DevOps goes through Microsoft's 
 per session with the user's own Microsoft work account — no stored credentials, no git sign-in.
 
 - `/ipayout:start` — sign in, pick a project you can access (every step is limited to it)
-- `/ipayout:board` — what needs attention · `/ipayout:ticket [id]` — one ticket to a draft PR
+- `/ipayout:board` — your tickets, unassigned ones, what needs attention · `/ipayout:ticket [id]` — one ticket to a draft PR
+- `/ipayout:new <change>` — create a ticket, then implement it · `/ipayout:triage` — suggest and set board statuses
 - `/ipayout:setup` — install and check everything · `/ipayout:pr-fix`, `/ipayout:runs`, `/ipayout:history`, `/ipayout:admin`
 
 The user approves the plan and the delivery; a critic agent challenges both and a reviewer agent checks the code.

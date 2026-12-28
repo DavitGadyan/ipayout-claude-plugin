@@ -1,14 +1,24 @@
 {
-  "_comment": "Neutral team policy \u2014 no company data. Per-repo settings (checks, reviewers) live in each product repo's .ipayout.json. Organization and sign-in app come from the plugin options; project and repositories are chosen by each user per session.",
+  "_comment": "Neutral team policy — no company data. Per-repo settings (checks, reviewers) live in each product repo's .ipayout.json. Organization and sign-in app come from the plugin options; project and repositories are chosen by each user per session.",
   "eligible": {
     "work_item_types": [
       "Issue",
       "User Story",
       "Product Backlog Item",
-      "Bug"
+      "Bug",
+      "Task"
     ],
-    "state_category": "Proposed",
-    "require_repo_tag": true
+    "offer": [
+      "assigned_to_me",
+      "unassigned"
+    ],
+    "recommend_category": "Proposed",
+    "confirm_categories": [
+      "InProgress",
+      "Resolved"
+    ],
+    "require_repo_tag": true,
+    "_note": "Offered: items assigned to the signed-in user, then unassigned ones, in any not-done state (also items not shown on the board); Proposed-category items recommended first; taking an item in a later state is confirmed and keeps its state."
   },
   "states": {
     "active": "auto",
@@ -16,6 +26,27 @@
   },
   "review": {
     "max_fix_cycles": 2
+  },
+  "triage": {
+    "max_items": 300,
+    "max_changes": 100,
+    "approval_minutes": 30,
+    "allowed_categories": [
+      "Proposed",
+      "InProgress",
+      "Resolved"
+    ],
+    "_note": "Board status triage (/ipayout:triage): Claude suggests, the user approves, each change is applied once. Completed/Removed (Done, Closed) stay human."
+  },
+  "new_ticket": {
+    "work_item_types": [
+      "Issue",
+      "User Story",
+      "Product Backlog Item",
+      "Bug",
+      "Task"
+    ],
+    "approval_minutes": 10
   },
   "approvals": {
     "plan": true,

@@ -76,9 +76,16 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   const id = run.id;
   hook("mcp__plugin_ipayout_factory__run_start", {}, [{ type: "text", text: JSON.stringify({ run: { id } }) }]);
   assert.equal(call("run_start", { workItemId: 42, title: "x", requestedBy: {} }).resumed, true, "no duplicate run");
-  assert.match(gate(ado("wit_work_item_write"), { action: "create", project: "Payments" }), /only updates/);
+  assert.match(gate(ado("wit_work_item_write"), { action: "create", project: "Payments" }), /approved in \/ipayout:new/, "no new work item without an approved draft");
   assert.match(gate(ado("wit_work_item_write"), { action: "update", id: 7, project: "Payments" }), /no active run/);
-  assert.equal(gate(ado("wit_work_item_write"), { action: "update", id: 42, project: "Payments" }), null, "the run's ticket may be updated");
+  const toDoing = { action: "update", id: 42, project: "Payments", updates: [{ op: "add", path: "/fields/System.State", value: "Doing" }, { op: "add", path: "/fields/System.Tags", value: "claude-active; repo:demo" }] };
+  assert.match(gate(ado("wit_work_item_write"), toDoing), /was not read from Payments/, "the run's ticket must have been read from the session project");
+  // what ticket step 1 does: read the ticket and its type (the plugin records them from the real answers)
+  hook(ado("wit_work_item"), { action: "get", id: 42, project: "Payments", expand: "All" }, [{ type: "text", text: JSON.stringify({ id: 42, rev: 1, fields: { "System.TeamProject": "Payments", "System.WorkItemType": "Issue", "System.State": "To Do", "System.Title": "Bump app to v2" } }) }]);
+  hook(ado("wit_work_item"), { action: "get_type", project: "Payments", workItemType: "Issue" }, [{ type: "text", text: JSON.stringify({ name: "Issue", states: [{ name: "To Do", category: "Proposed" }, { name: "Doing", category: "InProgress" }, { name: "In Review", category: "Resolved" }, { name: "Done", category: "Completed" }] }) }]);
+  assert.equal(gate(ado("wit_work_item_write"), toDoing), null, "the run's ticket may move on and get its tags");
+  assert.match(gate(ado("wit_work_item_write"), { ...toDoing, updates: [{ op: "add", path: "/fields/System.State", value: "Done" }] }), /human action/, "never to Done");
+  assert.match(gate(ado("wit_work_item_write"), { ...toDoing, updates: [{ op: "add", path: "/fields/System.Title", value: "x" }] }), /only the state, tags and assignment/);
 
   call("run_update", { runId: id, to: "discovering_repository" });
   assert.throws(() => call("run_update", { runId: id, repo: { name: "secret-repo" } }), /not one of the repositories/);

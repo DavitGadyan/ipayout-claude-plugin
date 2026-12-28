@@ -139,6 +139,106 @@ export function capture(run, toolName, input = {}, response) {
   return null;
 }
 
+// ---------------------------------------------------------------- board: reads, approved changes, new items
+
+const lc = (s) => String(s ?? "").toLowerCase();
+const SEEN_MAX = 1000;
+
+/** Work items in a response: objects with a numeric id and fields, also inside {value: [...]}. */
+function workItemsIn(response) {
+  const out = [];
+  const add = (o) => { if (o && typeof o === "object" && Number.isInteger(Number(o.id)) && o.fields && typeof o.fields === "object") out.push(o); };
+  for (const o of responseObjects(response)) {
+    add(o);
+    if (Array.isArray(o?.value)) o.value.forEach(add);
+  }
+  return out;
+}
+
+/**
+ * What an `ado` call tells the board gates, from the REAL response: items read from the session project (state and
+ * revision, for the triage gate), the states of a type, the result of an approved state change, and a created item.
+ * Returns {patch, events, notes}; the caller writes the patch into the session and the events into the audit log.
+ */
+export function captureBoard(session, toolName, input = {}, response, at = now()) {
+  const out = { patch: null, events: [], notes: [] };
+  if (!session?.project) return out;
+  const name = toolName.split("__").pop();
+  const failed = isError(response);
+  const items = failed ? [] : workItemsIn(response);
+  const inProject = (it) => lc(it.fields["System.TeamProject"]) === lc(session.project);
+  const patch = {};
+
+  const reads = (name === "wit_work_item" && ["get", "get_batch"].includes(input.action))
+    || (name === "wit_work_item_write" && ["update", "create"].includes(input.action));
+  if (reads && items.some(inProject)) {
+    const seen = { ...(session.seen || {}) };
+    for (const it of items.filter(inProject)) {
+      const who = identityOf(it.fields["System.AssignedTo"]);
+      seen[String(it.id)] = {
+        type: it.fields["System.WorkItemType"] ?? null, state: it.fields["System.State"] ?? null, rev: Number(it.rev) || null,
+        title: it.fields["System.Title"] === undefined ? (session.seen?.[String(it.id)]?.title ?? null) : String(it.fields["System.Title"]).slice(0, 255),
+        assignedTo: who?.email ?? null, at,
+      };
+    }
+    const keys = Object.keys(seen);
+    if (keys.length > SEEN_MAX) for (const k of keys.sort((x, y) => String(seen[x].at).localeCompare(String(seen[y].at))).slice(0, keys.length - SEEN_MAX)) delete seen[k];
+    patch.seen = seen;
+  }
+
+  // a type read without the session project could come from another project's process (the server asks which)
+  if (name === "wit_work_item" && input.action === "get_type" && !failed && lc(input.project) === lc(session.project)) {
+    const t = responseObjects(response).find((o) => typeof o?.name === "string" && Array.isArray(o.states));
+    if (t) {
+      patch.types = {
+        ...(session.types || {}),
+        [lc(t.name)]: {
+          name: t.name,
+          states: t.states.filter((st) => st?.name).map((st) => ({ name: st.name, category: st.category ?? null })),
+          fields: (Array.isArray(t.fields) ? t.fields : []).map((f) => f?.referenceName).filter(Boolean).slice(0, 400),
+        },
+      };
+    }
+  }
+
+  const setsState = (to) => (Array.isArray(input.updates) ? input.updates : []).some((o) => lc(o?.path) === "/fields/system.state" && o?.value === to);
+  const change = name === "wit_work_item_write" && input.action === "update"
+    ? session.triage?.changes?.find((c) => Number(c.id) === Number(input.id) && setsState(c.to)) : null;
+  if (change) {
+    const after = items.find((it) => Number(it.id) === Number(input.id));
+    const ok = !failed && !!after && after.fields["System.State"] === change.to;
+    out.events.push({
+      log: session.triage.approvalId, actor: "azure-devops", event: "triage_applied", id: change.id, from: change.from, to: change.to, ok,
+      state: after?.fields["System.State"] ?? null, boardColumn: after?.fields["System.BoardColumn"] ?? null, rev: after?.rev ?? null,
+      error: ok ? null : JSON.stringify(response ?? "").slice(0, 300),
+    });
+    if (ok && !after.fields["System.BoardColumn"]) {
+      out.notes.push(`#${change.id} is now "${change.to}", but the board may have no column for that state, so the card can be hidden — add a column mapped to "${change.to}" (Board settings → Columns; /ipayout:admin step 3).`);
+    }
+  }
+
+  if (name === "wit_work_item_write" && input.action === "create" && session.draft && !session.draft.createdId) {
+    const it = items[0];
+    if (it && inProject(it)) {
+      const id = Number(it.id);
+      const title = it.fields["System.Title"] ?? "";
+      patch.draft = { ...session.draft, createdId: id };
+      patch.created = [...(session.created || []), { id, title, type: it.fields["System.WorkItemType"] ?? session.draft.workItemType, at, approvalId: session.draft.approvalId }];
+      out.events.push({ log: session.draft.approvalId, actor: "azure-devops", event: "created", id, title });
+      out.notes.push(`ipayout: Azure DevOps created #${id} "${title}" — next: the /ipayout:ticket procedure for #${id}.`);
+    } else if (failed) {
+      out.events.push({ log: session.draft.approvalId, actor: "azure-devops", event: "create_failed", error: JSON.stringify(response ?? "").slice(0, 300) });
+      out.notes.push("ipayout: Azure DevOps did not create the work item (see its message). The approval is used up — change the draft if needed and approve it again with /ipayout:new.");
+    } else {
+      out.events.push({ log: session.draft.approvalId, actor: "azure-devops", event: "create_unconfirmed", response: JSON.stringify(response ?? "").slice(0, 300) });
+      out.notes.push("ipayout: Azure DevOps answered, but the plugin could not read the new work item's id. It may exist — look for it on the board (or with a query) before creating it again.");
+    }
+  }
+
+  if (Object.keys(patch).length) out.patch = patch;
+  return out;
+}
+
 /** Azure DevOps identity field → {name, email}; accepts the object form or "Name <email>". */
 export function identityOf(v) {
   if (!v) return null;

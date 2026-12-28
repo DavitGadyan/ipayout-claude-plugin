@@ -6,7 +6,7 @@ import { canonical, isInside } from "./paths.mjs";
 
 // Windows: antivirus or the search indexer can hold a file for a moment, so replacing it fails with EPERM/EBUSY.
 const RETRY = new Set(["EPERM", "EBUSY", "EACCES"]);
-function renameWithRetry(from, to) {
+export function renameWithRetry(from, to) {
   for (let i = 0; ; i++) {
     try { return renameSync(from, to); } catch (e) {
       if (!RETRY.has(e.code) || i >= 8) throw e;

@@ -4,13 +4,43 @@
 //  2. `ado` MCP write calls → copy the REAL Azure DevOps response into the run (evidence the factory relies on);
 //  3. every tool call while a run is active → audit log (redacted);
 //  4. a problem the user must know about (an imported file that was refused, a delivery without the reviewed
-//     content) → told to Claude and shown to the user, not only logged.
+//     content) → told to Claude and shown to the user, not only logged;
+//  5. board approvals (triage_approve, ticket_draft_approve) → stored in the session with an expiry for the guard;
+//     every `ado` response → items read from the project, type states, applied changes, created items (captureBoard).
 import { readFileSync } from "node:fs";
 import { loadSettings } from "./lib/settings.mjs";
 import { RunStore, TERMINAL, redact } from "./lib/runs.mjs";
-import { readSession, validateContext, writeSession } from "./lib/session.mjs";
-import { capture } from "./lib/evidence.mjs";
+import { FRESH_BOARD_STATE, readSession, updateSession, validateContext, writeSession } from "./lib/session.mjs";
+import { capture, captureBoard, responseObjects } from "./lib/evidence.mjs";
+import { isApprovalId } from "./lib/approvals.mjs";
 import { importFile } from "./lib/git.mjs";
+
+const FACTORY = "mcp__plugin_ipayout_factory__"; // exact names: another server called "*_factory" must not count
+const ADO = "mcp__plugin_ipayout_ado__";
+const failedResponse = (r) => /"isError"\s*:\s*true/.test(JSON.stringify(r || ""));
+const sameText = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
+
+/** An approval the factory returned (its own response, not Claude's words) → the session, with this hook's expiry. */
+/** The factory's own proposal / draft (not Claude's words): the guard shows exactly this when asking to confirm. */
+function storePending(settings, sid, tool, response) {
+  if (failedResponse(response) || (tool !== `${FACTORY}triage_propose` && tool !== `${FACTORY}ticket_draft`)) return;
+  const o = responseObjects(response).find((x) => x?.proposalId || x?.draftId);
+  if (!o || !readSession(settings.dataDir, sid)) return;
+  if (tool === `${FACTORY}triage_propose`) writeSession(settings.dataDir, sid, { pendingTriage: { proposalId: o.proposalId, project: o.project, changes: (o.changes || []).slice(0, 200) } });
+  else writeSession(settings.dataDir, sid, { pendingDraft: { draftId: o.draftId, preview: o.preview } });
+}
+
+function storeApproval(settings, sid, tool, response) {
+  const kind = tool === `${FACTORY}triage_approve` ? "triage" : tool === `${FACTORY}ticket_draft_approve` ? "create" : null;
+  if (!kind || failedResponse(response)) return;
+  const a = responseObjects(response).find((o) => o?.approval)?.approval;
+  const session = readSession(settings.dataDir, sid);
+  if (!a || a.kind !== kind || !isApprovalId(a.approvalId) || !session || !sameText(a.org, session.org) || !sameText(a.project, session.project)) return;
+  const minutes = kind === "triage" ? settings.config.triage?.approval_minutes || 30 : settings.config.new_ticket?.approval_minutes || 10;
+  const stamp = { approvedAt: new Date().toISOString(), expires: new Date(Date.now() + minutes * 60_000).toISOString() };
+  if (kind === "triage") writeSession(settings.dataDir, sid, { triage: Array.isArray(a.changes) && a.changes.length ? { ...a, ...stamp } : null });
+  else writeSession(settings.dataDir, sid, { draft: { ...a, ...stamp, createdId: null } });
+}
 
 const cut = (v, n = 600) => { const s = typeof v === "string" ? v : JSON.stringify(v ?? ""); return s.length > n ? `${s.slice(0, n)}…` : s; };
 
@@ -21,10 +51,12 @@ export function handlePostToolUse(data, settings = loadSettings()) {
   const sid = data.session_id || "default";
   const out = { evidence: [], warnings: [], notes: [] }; // warnings: user + Claude; notes: Claude only
 
-  if (tool.endsWith("_factory__session_set") && !/"isError"\s*:\s*true/.test(JSON.stringify(data.tool_response || ""))) {
-    try { writeSession(settings.dataDir, sid, validateContext(input)); out.session = true; } catch { /* invalid → no session */ }
+  if (tool === `${FACTORY}session_set` && !failedResponse(data.tool_response)) {
+    try { writeSession(settings.dataDir, sid, { ...validateContext(input), ...FRESH_BOARD_STATE() }); out.session = true; } catch { /* invalid → no session */ }
   }
-  if (tool.endsWith("_factory__run_start")) {
+  storeApproval(settings, sid, tool, data.tool_response);
+  storePending(settings, sid, tool, data.tool_response);
+  if (tool === `${FACTORY}run_start`) {
     const m = cut(data.tool_response, 4000).match(/\\?"id\\?":\s*\\?"(wi[\w.-]+)\\?"/);
     if (m) writeSession(settings.dataDir, sid, { currentRun: m[1] });
   }
@@ -32,7 +64,14 @@ export function handlePostToolUse(data, settings = loadSettings()) {
   const session = readSession(settings.dataDir, sid);
   const active = store.list({ active: true }).filter((r) => !session || (r.org === session.org && r.project === session.project));
 
-  if (tool.startsWith("mcp__plugin_ipayout_ado__")) {
+  if (tool.startsWith(ADO) && session) {
+    const board = captureBoard(session, tool, input, data.tool_response);
+    if (board.patch) updateSession(settings.dataDir, sid, () => board.patch);
+    for (const e of board.events) if (isApprovalId(e.log)) { const { log, ...event } = e; store.audit(log, event); }
+    out.notes.push(...board.notes);
+  }
+
+  if (tool.startsWith(ADO)) {
     for (const run of active) {
       let what = capture(run, tool, input, data.tool_response);
       if (what && typeof what === "object" && what.importFile) {

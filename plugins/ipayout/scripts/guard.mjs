@@ -5,26 +5,17 @@
 // PowerShell and cmd.exe.
 import { existsSync, lstatSync, readFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { loadSettings } from "./lib/settings.mjs";
 import { EDITABLE, RunStore } from "./lib/runs.mjs";
-import { readSession } from "./lib/session.mjs";
+import { consumeOnce, readSession } from "./lib/session.mjs";
+import { checkCreate, checkRunTicketRead, checkRunUpdate, checkTriageUpdate } from "./lib/approvals.mjs";
 import { hashText } from "./lib/evidence.mjs";
+import { checkContent } from "./lib/content.mjs";
 import { canonical, inAllowedFolders, isInside, mentionsPath, relInside, repoFileTarget } from "./lib/paths.mjs";
 
 const PROTECTED = ["main", "master", "develop", "release"];
 
-const SECRET_PATTERNS = [
-  [/-----BEGIN (RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/, "private key"],
-  [/AKIA[0-9A-Z]{16}/, "AWS access key"],
-  [/AccountKey=[A-Za-z0-9+/=]{40,}/, "Azure storage account key"],
-  [/SharedAccessKey=[A-Za-z0-9+/=]{30,}/, "Azure shared access key"],
-  [/(?:Password|Pwd)=[^;"'\s]{6,};/i, "connection string password"],
-  [/xox[baprs]-[0-9A-Za-z-]{10,}/, "Slack token"],
-  [/gh[pousr]_[A-Za-z0-9]{36,}/, "GitHub token"],
-  [/sk-ant-[A-Za-z0-9_-]{20,}/, "Anthropic API key"],
-  [/sk-[A-Za-z0-9]{32,}/, "API secret key"],
-];
 
 function block(reason) {
   const msg = `Blocked by i-payout guard: ${reason}\n`;
@@ -109,10 +100,7 @@ export function inScope({ cwd, cmd = "", session = null }) {
   return dirs.some(isIpayoutRepo);
 }
 
-export function checkContent(text) {
-  for (const [re, name] of SECRET_PATTERNS) if (re.test(text)) return `content looks like a ${name}. Use a secret store or environment variable`;
-  return null;
-}
+export { checkContent }; // lives in lib/content.mjs (shared with the approvals)
 
 // ---------- Azure DevOps (Microsoft remote MCP) gates: strict, session-scoped, default deny for writes ----------
 const ADO_READ_WITHOUT_SESSION = ["core_list_orgs", "core_list_projects", "core_list_project_teams", "repo_repository"];
@@ -120,8 +108,10 @@ const ADO_WRITE = /_write$|_upload$|_link$|^repo_create_branch$|^work_.*_write$|
 const strip = (r) => String(r || "").replace(/^refs\/heads\//, "");
 const runRepo = (run, repoArg) => [run.repo?.name, run.repo?.id].filter(Boolean).some((x) => String(x).toLowerCase() === String(repoArg || "").toLowerCase());
 
+const inSessionProject = (session) => (r) => r.org?.toLowerCase() === session.org.toLowerCase() && r.project?.toLowerCase() === session.project.toLowerCase();
+
 /** Returns a block reason or null for a call to the `ado` MCP server. */
-export function checkAdoGate(tool, input, session, runs) {
+export function checkAdoGate(tool, input, session, runs, policy = {}, now = Date.now()) {
   const name = tool.split("__").pop();
   if (!session) {
     if (ADO_READ_WITHOUT_SESSION.includes(name) && !ADO_WRITE.test(name)) return null;
@@ -134,17 +124,21 @@ export function checkAdoGate(tool, input, session, runs) {
   if (repoArg && !session.repos.some((r) => [r.name, r.id].filter(Boolean).map((x) => String(x).toLowerCase()).includes(String(repoArg).toLowerCase()))) {
     return `repository "${repoArg}" is not one of your repositories in ${session.project}`;
   }
+  if (name === "wit_backlog" && input.action === "reorder") return "reordering the backlog is not part of the ipayout workflow";
   if (!ADO_WRITE.test(name)) return null; // reads inside the session are fine
-  const mine = runs.filter((r) => r.org?.toLowerCase() === session.org.toLowerCase() && r.project?.toLowerCase() === session.project.toLowerCase());
+  const mine = runs.filter(inSessionProject(session));
   const byItem = (id) => mine.find((r) => Number(r.workItemId) === Number(id));
   switch (name) {
     case "wit_work_item_write":
-      if (input.action !== "update") return "only updates of the ticket you are working on are allowed (no create/batch/child)";
-      return byItem(input.id) ? null : `ticket #${input.id} has no active run in this session — start it with /ipayout:ticket`;
+      // a new work item: only the draft the user approved in /ipayout:new, exactly
+      if (input.action === "create") return checkCreate(input, session, now);
+      if (input.action !== "update") return "only single updates are allowed (no batch or child items) — approved board changes are sent one at a time";
+      if (byItem(input.id)) return checkRunUpdate(input, session); // the ticket of an active run: state, tags, assignment
+      return checkTriageUpdate(input, session, policy, now); // a state change the user approved in /ipayout:triage
     case "wit_work_item_comment_write":
-      return byItem(input.workItemId) ? null : `ticket #${input.workItemId} has no active run in this session`;
+      return byItem(input.workItemId) ? checkRunTicketRead(input.workItemId, session) : `ticket #${input.workItemId} has no active run in this session`;
     case "wit_work_item_link_write":
-      return input.action === "link_to_pull_request" && byItem(input.workItemId || input.id) ? null : "only linking the run's ticket to its pull request is allowed";
+      return input.action === "link_to_pull_request" && byItem(input.workItemId || input.id) ? checkRunTicketRead(input.workItemId || input.id, session) : "only linking the run's ticket to its pull request is allowed";
     case "repo_create_branch": {
       const run = mine.find((r) => r.plannedBranch && r.plannedBranch === strip(input.branchName));
       if (!run) return "only the branch planned for an approved run can be created";
@@ -233,6 +227,33 @@ const SHELL_WRITE = new RegExp([
   /\b(WriteAll(Text|Bytes|Lines)|AppendAll(Text|Lines))\b|(^|[\s;&|(])(del|erase|ren|rename|copy|move|xcopy|robocopy|mklink|md|rd|rmdir|ni|ri|sc|ac)\s/.source,
 ].join("|"), "i");
 
+// Approvals of board changes and new work items are ALWAYS confirmed in Claude Code's own prompt (every mode): the
+// question dialog is only Claude's text, and a ticket read during triage could try to make Claude approve by itself.
+// The prompt shows the factory's own proposal/draft (stored by the PostToolUse hook) and what Azure DevOps reported,
+// never Claude's input.
+const clip = (t, n) => (String(t ?? "").length > n ? `${String(t).slice(0, n)}…` : String(t ?? ""));
+
+export function confirmTriage(input, session) {
+  const ids = (Array.isArray(input.ids) ? input.ids : []).map(Number);
+  if (!ids.length) return null; // withdrawing an approval changes nothing
+  const p = session?.pendingTriage?.proposalId === input.proposalId ? session.pendingTriage : null;
+  const rows = ids.slice(0, 40).map((id) => {
+    const c = p?.changes?.find((x) => Number(x.id) === id);
+    const seen = session?.seen?.[String(id)];
+    if (!c) return `#${id} — not in the proposal (Deny)`;
+    return `#${id} ${clip(seen?.title ?? c.title, 60)} (${seen?.type ?? c.type}): ${seen?.state ?? c.from} → ${c.to}`;
+  });
+  if (ids.length > 40) rows.push(`… and ${ids.length - 40} more`);
+  return { ask: `BOARD CHANGE in ${session?.project || "?"} — set these states as you, in Azure DevOps:\n${rows.join("\n")}\nAllow?` };
+}
+
+export function confirmDraft(input, session) {
+  const d = session?.pendingDraft?.draftId === input.draftId ? session.pendingDraft.preview : null;
+  if (!d) return { ask: "NEW WORK ITEM: this draft is unknown to the plugin — Deny, then draft it again with /ipayout:new." };
+  const fields = (d.fields || []).filter((f) => f.name !== "System.Title").map((f) => `${f.name}: ${clip(f.value, 240)}`);
+  return { ask: clip(`NEW WORK ITEM in ${d.project}: ${d.type} "${d.title}", assigned to ${d.assignee || "nobody"}.\n${fields.join("\n")}\nCreate it in Azure DevOps as you? Allow?`, 1800) };
+}
+
 /** Returns a block reason, or null. `ask` results are returned as {ask: reason}. */
 export function checkGates({ tool, input, cwd, session = null }, store, policy) {
   const fileTools = { Write: "file_path", Edit: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
@@ -277,9 +298,11 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
     return null;
   }
   if (tool.startsWith("mcp__plugin_ipayout_ado__")) {
-    return checkAdoGate(tool, input, session, store.list({ active: true }));
+    return checkAdoGate(tool, input, session, store.list({ active: true }), policy);
   }
   const name = tool.split("__").pop();
+  if (tool === "mcp__plugin_ipayout_factory__triage_approve") return confirmTriage(input, session);
+  if (tool === "mcp__plugin_ipayout_factory__ticket_draft_approve") return confirmDraft(input, session);
   if (tool.includes("_factory__") && name === "process_add_review_state") {
     return { ask: "ADMIN CHANGE: add an 'In Review' state to the project's process (creates an inherited process if needed). Allow?" };
   }
@@ -302,6 +325,65 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
   return null;
 }
 
+/**
+ * The plugin's own records (sessions with approvals, runs with their evidence and audit) are changed only by the
+ * plugin's hooks and servers — never by Claude's file or shell tools, so approvals and evidence cannot be forged.
+ * Only the `sessions` and `runs` folders: run workspaces may live elsewhere under the same folder.
+ */
+export function checkDataDir({ tool, input, cwd }, dataDir) {
+  const reason = "the plugin's own records (sessions, approvals, runs) are changed only by the plugin";
+  const fileTools = { Write: "file_path", Edit: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
+  const path = fileTools[tool] && input[fileTools[tool]];
+  if (path) {
+    // Windows and macOS ignore letter case; Windows also drops trailing dots and spaces of a folder name
+    const fold = (p) => {
+      const v = process.platform === "win32" ? p.split(/([\\/])/).map((seg) => (seg === "." || seg === ".." ? seg : seg.replace(/[. ]+$/, ""))).join("") : p;
+      return process.platform === "linux" ? v : v.toLowerCase();
+    };
+    const target = fold(canonical(resolve(cwd || ".", path)));
+    return ["sessions", "runs"].some((d) => isInside(fold(canonical(join(dataDir, d))), target)) ? reason : null;
+  }
+  if (tool === "Bash" || tool === "PowerShell") return touchesRecords(String(input.command || ""), dataDir) ? reason : null;
+  return null;
+}
+
+// A shell command that names the records folder in any spelling is allowed only as a plain read (cat, ls, …):
+// `cd` into it, variables, interpreters (node -e, python -c) or copies could forge approvals. Run workspaces
+// (<folder>/w/…) stay usable, also when they live under the same folder.
+const READ_ONLY = /^\s*(cat|type|less|more|head|tail|ls|dir|stat|wc|jq|grep|rg|Get-Content|gc|Get-ChildItem|gci|Get-Item|Select-String)\b/i;
+export function touchesRecords(cmd, dataDir) {
+  const c = String(cmd).replaceAll("\\", "/").toLowerCase();
+  const roots = [dataDir.replaceAll("\\", "/").toLowerCase().replace(/\/+$/, ""), "~/.ipayout", "$home/.ipayout", "${home}/.ipayout", "%userprofile%/.ipayout", "$env:userprofile/.ipayout"];
+  const msys = roots[0].replace(/^([a-z]):/, "/$1");
+  let named = /\.ipayout\/+(sessions|runs)\b/.test(c);
+  for (const r of new Set([...roots, msys])) {
+    for (let i = c.indexOf(r); i >= 0 && !named; i = c.indexOf(r, i + 1)) {
+      const rest = c.slice(i + r.length);
+      if (/^[\w.-]/.test(rest)) continue; // a longer name, e.g. ".ipayout-work" or ".ipayout.json"
+      if (/^\/+w(\/|$)/.test(rest)) continue; // a run workspace
+      named = true;
+    }
+  }
+  if (!named) return false;
+  return !(READ_ONLY.test(cmd) && !SHELL_WRITE.test(cmd) && !/;|&&|\|\||`|\$\(/.test(cmd));
+}
+
+/**
+ * Each approval is used once: claim it right before the call (an exclusive-create marker per session), so two
+ * calls in parallel cannot both get through. Runs' own ticket updates need no claim.
+ */
+export function claimApproval({ tool, input, sessionId }, session, runs, dataDir) {
+  if (tool !== "mcp__plugin_ipayout_ado__wit_work_item_write" || !session) return null;
+  if (input.action === "create") {
+    return consumeOnce(dataDir, sessionId, `create-${session.draft?.approvalId}`) ? null : "the approved draft was already used once — approve it again in /ipayout:new";
+  }
+  if (input.action === "update") {
+    if (runs.filter(inSessionProject(session)).some((r) => Number(r.workItemId) === Number(input.id))) return null;
+    return consumeOnce(dataDir, sessionId, `triage-${session.triage?.approvalId}-${Number(input.id)}`) ? null : `#${input.id}: the approved change was already sent once — run /ipayout:triage again`;
+  }
+  return null;
+}
+
 // Large outputs (a delivered file) must reach Claude Code whole: stdout to a pipe is asynchronous on macOS, so the
 // process ends by itself after the write instead of calling process.exit(), which would cut it at 64 KB.
 const answer = (obj) => { process.stdout.write(JSON.stringify(obj)); process.exitCode = 0; };
@@ -312,6 +394,8 @@ function main(data) {
   const settings = loadSettings();
   const session = readSession(settings.dataDir, data.session_id);
   const cmd = String(input.command || "");
+  const records = checkDataDir({ tool, input, cwd: data.cwd }, settings.dataDir);
+  if (records) block(records);
   let reason = null;
   if (inScope({ cwd: data.cwd, cmd, session })) {
     if (tool === "Bash" || tool === "PowerShell") reason = checkBash(cmd);
@@ -324,6 +408,8 @@ function main(data) {
   const gate = checkGates({ tool, input, cwd: data.cwd, session }, new RunStore(settings.dataDir), settings.config);
   if (gate && typeof gate === "object") return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: gate.ask } });
   if (gate) block(gate);
+  const used = claimApproval({ tool, input, sessionId: data.session_id }, session, new RunStore(settings.dataDir).list({ active: true }), settings.dataDir);
+  if (used) block(used);
   const filled = fillDeliveryContent({ tool, input }, new RunStore(settings.dataDir));
   if (filled?.block) block(filled.block);
   if (filled) return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: exact reviewed file inserted", updatedInput: filled.input } });

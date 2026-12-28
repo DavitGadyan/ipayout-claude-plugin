@@ -36,5 +36,6 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md`.
 6. `factory` `session_set` {org (`status.organization`), project, user (only if step 4 found it), repos
    [{name, id, remoteUrl, defaultBranch}]}.
 7. Show a short summary: signed in as <name/email from Azure DevOps, or "confirmed at the first ticket update">, project, repositories, open runs for this project (`run_list active`), and
-   "Next: `/ipayout:board` or say *implement the next ticket*". If the company policy says per-session sign-in,
+   "Next: `/ipayout:board` (your tickets and unassigned ones), `/ipayout:ticket` (pick one and implement it),
+   `/ipayout:new <change>` (create a ticket and implement it), `/ipayout:triage` (suggest and set board statuses)". If the company policy says per-session sign-in,
    mention that signing out happens automatically when the session ends.

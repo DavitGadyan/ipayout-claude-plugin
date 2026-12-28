@@ -16,6 +16,11 @@ Each company connects it to its own Azure DevOps with these steps. Users then si
   limited to the **one project the user chose**, to the **repositories Azure DevOps listed for that user**, and to
   writes that belong to an **active, approved run** (its ticket, its branch, the reviewed files, a draft PR; no
   creating/deleting items, no vote/complete/merge).
+- Outside a ticket run Claude changes Azure DevOps only in two ways, both after the user approves in a dialog and
+  each at most once and confirmed in Claude Code's own prompt: `/ipayout:triage` sets the **state** of the work
+  items the user picked (never to Done/Closed,
+  with a revision check so a ticket changed meanwhile is not overwritten), and `/ipayout:new` **creates** exactly the
+  work item draft the user approved. Both act as the signed-in user, so Azure DevOps permissions still apply.
 - Limits of MCP delivery: text files created or updated (no deletes/renames/binaries); repositories up to
   `workspace.max_files` files (default 400) for the local test copy.
 
@@ -51,10 +56,17 @@ at delivery Claude asks who should review and offers people from Azure DevOps (t
 committers of that repo, or any name you type); they are added to the draft PR and @mentioned. An optional
 `"reviewers"` list in `.ipayout.json` adds team defaults to the options. Add a `CLAUDE.md` with the repo's rules (template: `plugins/ipayout/templates/CLAUDE.md.template`).
 
-## 5. Board review state (recommended)
+## 5. Board review state and columns (recommended)
 Organization settings → Process → your process → *Create inherited process* (if it is a system process) → each
 ticket type → States → **New state "In Review"**, category **Resolved** → Process → Projects → switch the project.
-The plugin moves tickets to the first *Resolved* state when the PR opens. `/ipayout:admin` walks through this.
+The plugin moves tickets to the first *In Progress*-category state when work starts and to the first *Resolved*
+state when the PR opens.
+
+**Every one of those states needs a column on the team's board**, or the card disappears while Claude works on it
+(a board with only *Open* and *Done* hides it). Boards → Boards → the team's board → gear icon (Board settings) →
+Columns → **+ Add column** "In Progress", mapped to the in-progress state (for example *Doing*, *Active* or
+*Development*) → **+ Add column** "In Review", mapped to the review state → order Open → In Progress → In Review →
+Done → Save. `/ipayout:admin` checks this and gives the clicks.
 
 ## 6. Policy (optional)
 `plugins/ipayout/config.json` holds only neutral policy: approvals, critic, review fix cycles, branch prefix,

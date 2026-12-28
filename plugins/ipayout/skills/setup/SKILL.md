@@ -39,7 +39,9 @@ software without asking first. Keep the user posted with one short line per step
    **When something fails** and show that fix; also check `factory` `status` → `adoServer.problem`.
 5. **Board** — `ado` `wit_query` (wiql: open items of the project, top 50): number of open tickets and how many
    have a `repo:` tag. `ado` `wit_work_item` action `get_type` for one eligible type → its states and categories;
-   WARN when no **Resolved**-category state ("ask an admin to run /ipayout:admin").
+   WARN when no **Resolved**-category state ("ask an admin to run /ipayout:admin"). Board columns: run the check
+   of `/ipayout:admin` step 3; a state Claude uses with no column → WARN "tickets will disappear from the board
+   while Claude works on them" with the exact clicks to add the **In Progress** (and **In Review**) column.
 6. **Write access** — say plainly that permissions are enforced by Azure DevOps on every action, and that a run
    proves them before any code is written (branch creation + ticket update must succeed).
 7. **Workspace** — `status.runWorkspaces`: a temporary local copy per ticket is filled from Azure Repos through the
