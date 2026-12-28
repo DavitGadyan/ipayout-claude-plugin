@@ -69,6 +69,7 @@ do not use another Azure DevOps connection, do not edit the plugin. Stop and rep
 | `ENOTFOUND`, `ETIMEDOUT`, `ECONNRESET`, proxy | No connection to registry.npmjs.org → check VPN/proxy; `/ipayout:setup` shows the npm proxy commands. |
 | `SELF_SIGNED_CERT_IN_CHAIN`, certificate | Company network certificate → IT provides the root certificate; set NODE_EXTRA_CA_CERTS to it; restart Claude. |
 | `Filename too long`, `could not create the local workspace` | Windows path limit → update the plugin (5.7.0+ keeps workspaces in a short folder); tell the plugin owner if it persists. |
+| A plugin file is locked, missing or quarantined (antivirus) | Update to 5.7.1+; if it persists, IT allows the `.claude/plugins` folder. Never copy the file back by hand. |
 | `refusing path`, "was NOT written to the workspace" | A file from the repository was not imported → stop the run and send the message to the plugin owner. |
 | "Blocked by i-payout guard", "critic BLOCKED", "limited to project" | A safety rule stopped the action, as intended → explain which rule and what the user can decide. |
 

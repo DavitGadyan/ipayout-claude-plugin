@@ -142,6 +142,7 @@ Run **`/ipayout:setup`** first — it finds most problems and says what to do. C
 | "personal account" | Sign in with your work account. |
 | Proxy, network or **certificate** errors | Ask IT for the proxy address or the company root certificate; `/ipayout:setup` shows the exact commands. |
 | "Filename too long" (Windows) | Update the plugin to 5.7.0 or later. |
+| Antivirus quarantines or locks a plugin file | Update the plugin to 5.7.1 or later. If it still happens, ask IT to allow Claude's plugin folder (`.claude/plugins` in your home folder). |
 | Your project is missing from the list | Ask the project admin to give you access. |
 | "Blocked by i-payout guard" | A safety rule stopped an action — that is intended. Claude explains which one. |
 

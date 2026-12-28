@@ -188,7 +188,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 
 <header class="top">
   <div class="top-inner">
-    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.7.0</span></div>
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.7.1</span></div>
     <h1>Install and use guide</h1>
     <p class="lead">ipayout turns an Azure Boards ticket into a tested, independently reviewed <strong>draft pull request</strong> with Claude. You approve the plan and the delivery; a person always merges.</p>
     <ul class="facts">
@@ -526,6 +526,7 @@ git --version</code></pre></div>
             <tr><td>Proxy or network error (ENOTFOUND, ETIMEDOUT, ECONNRESET)</td><td>Check VPN or proxy. Ask IT for the proxy address; <code>/ipayout:setup</code> shows the npm proxy commands.</td></tr>
             <tr><td>Certificate error (SELF_SIGNED_CERT_IN_CHAIN)</td><td>Ask IT for the company root certificate, set the environment variable <code>NODE_EXTRA_CA_CERTS</code> to its file, restart Claude.</td></tr>
             <tr><td>“Filename too long” (Windows)</td><td>Update the plugin to 5.7.0 or later.</td></tr>
+            <tr><td>Antivirus quarantines or locks a plugin file</td><td>Update the plugin to 5.7.1 or later. If it still happens, ask IT to allow Claude's plugin folder (<code>.claude\plugins</code> in your home folder).</td></tr>
             <tr><td>Your project is missing from the list</td><td>Ask the project admin to give you access.</td></tr>
             <tr><td>“Branch … not created” or a permission error</td><td>You lack Contribute or Create branch on that repository — ask the project admin.</td></tr>
             <tr><td>“The MCP can only create or update files”</td><td>Deleting, renaming and binary files are done by a person in the pull request.</td></tr>
@@ -556,7 +557,7 @@ git --version</code></pre></div>
   </main>
 </div>
 
-<footer>ipayout v5.7.0 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
+<footer>ipayout v5.7.1 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
 
 <script>
 (function () {
