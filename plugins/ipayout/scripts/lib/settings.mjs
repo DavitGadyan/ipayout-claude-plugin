@@ -2,7 +2,7 @@
 // Plugin options that were never saved arrive empty or as a literal "${user_config.x}" — both mean "unset".
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const PLUGIN_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -28,9 +28,11 @@ export function loadSettings(env = process.env) {
   };
 }
 
+const expandHome = (p, org) => String(p).replace(/^~(?=[\\/]|$)/, homedir()).replace("{org}", org);
+
 /**
- * Folder where target repositories are cloned and run worktrees live. Never the plugin/marketplace repository:
- * Claude Desktop's folder is used when it is a normal workspace, otherwise config.workspace_root.
+ * Folder where run workspaces live. Never the plugin/marketplace repository: Claude Desktop's folder is used when it
+ * is a normal workspace, otherwise config.workspace_root.
  */
 function workspaceRoot(env, config, org) {
   const explicit = clean(env.IPAYOUT_WORKSPACE);
@@ -38,7 +40,21 @@ function workspaceRoot(env, config, org) {
   const project = clean(env.CLAUDE_PROJECT_DIR);
   const isPluginRepo = (dir) => existsSync(join(dir, ".claude-plugin", "marketplace.json")) || existsSync(join(dir, "plugins", "ipayout", ".claude-plugin"));
   if (project && !isPluginRepo(project)) return project;
-  return String(config.workspace_root || "~/ipayout-work/{org}").replace(/^~(?=\/|$)/, homedir()).replace("{org}", org);
+  return expandHome(config.workspace_root || "~/ipayout-work/{org}", org);
+}
+
+/** Longest `.ipayout` folder used on Windows; deeper session folders move the workspaces to config.workspace_root. */
+export const WIN_MAX_SCRATCH_ROOT = 100;
+
+/**
+ * Where run workspaces (`<root>/w/<run id>`) are created. Windows limits paths to 260 characters for git, build
+ * tools and a program's working folder, and Claude's session folders can be deep, so on Windows a long location is
+ * replaced by the short config.workspace_root (default %USERPROFILE%\ipayout-work\<org>).
+ */
+export function scratchRoot(s, { win = process.platform === "win32" } = {}) {
+  const preferred = join(resolve(s.workspaceRoot), ".ipayout");
+  if (!win || preferred.length <= WIN_MAX_SCRATCH_ROOT) return preferred;
+  return join(resolve(expandHome(s.config?.workspace_root || "~/ipayout-work/{org}", s.org || "default")), ".ipayout");
 }
 
 /** Settings with secrets removed — safe to show or log. */

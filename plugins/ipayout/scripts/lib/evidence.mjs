@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 // Evidence from REAL Azure DevOps MCP responses. The PostToolUse hook passes each successful `ado` write call
 // here; the result is stored in the run, and the factory's gates and reports use only this — never the agent's
 // own claims about what it did.
@@ -52,7 +51,10 @@ const isError = (resp) => {
   return /"isError"\s*:\s*true/.test(s) || /^"?(Error|error)[: ]/.test(s.replace(/^\[?\{?"?type"?:"?text"?,"?text"?:"?/, ""));
 };
 const now = () => new Date().toISOString();
-const hashText = (t) => createHash("sha256").update(String(t)).digest("hex").slice(0, 16);
+/** Short content hash used for reviewed files, delivered files and the guard's insert records. */
+export const hashText = (t) => createHash("sha256").update(String(t)).digest("hex").slice(0, 16);
+/** What Claude sends as a file's content at delivery; the guard replaces it with the exact reviewed file. */
+export const FILL = "@ipayout:file";
 const strip = (r) => String(r || "").replace(/^refs\/heads\//, "");
 const fieldOf = (o, name) => o?.fields?.[name] ?? null;
 
@@ -107,9 +109,12 @@ export function capture(run, toolName, input = {}, response) {
 
   if (name === "repo_file_write" && run.state === "pushing_branch" && strip(input.branchName) === run.plannedBranch) {
     ev.filesWritten ||= {};
-    let content = input.content || "";
-    if (content === "@ipayout:file" && run.workspace?.worktree) { try { content = readFileSync(`${run.workspace.worktree}${input.path}`, "utf8"); } catch { /* keep */ } }
-    ev.filesWritten[input.path] = { ok: !failed, at: now(), sha: hashText(content) };
+    // Claude Code runs the tool with the guard's rewritten input and passes that same input to this hook, so this
+    // is exactly what went to Azure Repos. Never the local file: a placeholder here was really committed, its hash
+    // never matches the review, and delivery_verify keeps the file pending.
+    const placeholder = input.content === FILL;
+    ev.filesWritten[input.path] = { ok: !failed, at: now(), sha: hashText(input.content || ""), ...(placeholder ? { placeholder: true } : {}) };
+    if (placeholder && !failed) return { what: `${input.path} committed WITHOUT the reviewed content (placeholder text) to ${run.plannedBranch}`, warn: true };
     return `${input.path} ${failed ? "write FAILED" : "committed to " + run.plannedBranch}`;
   }
 

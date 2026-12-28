@@ -1,18 +1,31 @@
 // Narrow git + check helpers used by the factory MCP server. No shell for git (argument arrays only).
 import { spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { canonical, inAllowedFolders, isInside, relInside, repoFileTarget } from "./paths.mjs";
+import { INSTALL, RESTART } from "./prereqs.mjs";
+import { scratchRoot } from "./settings.mjs";
 
-export function sh(cmd, args, { cwd, env, timeout = 120_000, input } = {}) {
+export function sh(cmd, args, { cwd, env, timeout = 120_000, input, shell = false, unset = [] } = {}) {
+  const fullEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env };
+  for (const k of unset) delete fullEnv[k];
   const r = spawnSync(cmd, args, {
-    cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: "0", ...env }, timeout, input, encoding: "utf8",
-    shell: false, maxBuffer: 32 * 1024 * 1024,
+    cwd, env: fullEnv, timeout, input, encoding: "utf8",
+    shell, maxBuffer: 32 * 1024 * 1024,
   });
-  return { code: r.status ?? (r.error ? 127 : 1), out: (r.stdout || "").trim(), err: (r.stderr || r.error?.message || "").trim() };
+  const missing = r.error?.code === "ENOENT";
+  return { code: r.status ?? (r.error ? 127 : 1), out: (r.stdout || "").trim(), err: (r.stderr || r.error?.message || "").trim(), missing };
 }
 
-export function git(args, opts) {
-  return sh("git", args, opts);
+/** git in a run workspace. Never looks above `cwd` for a repository: a broken workspace must fail, not fall back
+ *  to a parent folder (often the user's own checkout). */
+// Variables that would point git at another repository than the workspace.
+const GIT_REDIRECTS = ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_NAMESPACE"];
+export function git(args, opts = {}) {
+  const ceiling = opts.cwd ? { GIT_CEILING_DIRECTORIES: dirname(resolve(opts.cwd)) } : {};
+  const r = sh("git", args, { ...opts, env: { ...ceiling, ...opts.env }, unset: opts.cwd ? GIT_REDIRECTS : [] });
+  if (r.missing) r.err = `Git is not installed or Claude cannot find it. Install it: ${INSTALL.git}. ${RESTART}`;
+  return r;
 }
 
 export function mustGit(args, opts) {
@@ -35,12 +48,12 @@ export function allowedChecks(run) {
 
 export function runCheck(run, check, { timeoutSeconds, outputChars }) {
   const cwd = resolve(run.workspace.worktree, check.cwd || ".");
-  if (!cwd.startsWith(run.workspace.worktree)) throw new Error(`check cwd escapes the worktree: ${check.cwd}`);
+  if (!isInside(run.workspace.worktree, cwd)) throw new Error(`check cwd escapes the worktree: ${check.cwd}`);
   const started = Date.now();
-  const isWin = process.platform === "win32";
-  const r = sh(isWin ? "cmd.exe" : "/bin/sh", isWin ? ["/d", "/s", "/c", check.run] : ["-c", check.run], {
-    cwd, timeout: (check.timeout || timeoutSeconds) * 1000,
-  });
+  // Windows: Node runs `cmd.exe /d /s /c "<command>"` verbatim, so quotes inside the command survive.
+  const r = process.platform === "win32"
+    ? sh(check.run, [], { cwd, timeout: (check.timeout || timeoutSeconds) * 1000, shell: true })
+    : sh("/bin/sh", ["-c", check.run], { cwd, timeout: (check.timeout || timeoutSeconds) * 1000 });
   const output = `${r.out}\n${r.err}`.trim();
   return {
     name: check.name, command: check.run, cwd: check.cwd, exitCode: r.code, passed: r.code === 0,
@@ -60,7 +73,7 @@ export function diff(run, { stat = false, exclude = [] } = {}) {
 export function changedFiles(run) {
   const ws = run.workspace;
   git(["add", "-A", "--intent-to-add"], { cwd: ws.worktree });
-  return mustGit(["diff", "--name-only", ws.baseRef], { cwd: ws.worktree }).split("\n").filter(Boolean);
+  return mustGit(["-c", "core.quotePath=false", "diff", "--name-only", ws.baseRef], { cwd: ws.worktree }).split("\n").filter(Boolean);
 }
 
 export function currentBranch(dir) {
@@ -77,25 +90,51 @@ export const stripRef = (r) => String(r || "").replace(/^refs\/heads\//, "");
 // ---------- MCP-only workspace: a local scratch copy filled from Azure Repos through the ado MCP ----------
 const who = (author) => (author?.email ? ["-c", `user.name=${author.name || author.email}`, "-c", `user.email=${author.email}`] : ["-c", "user.name=ipayout", "-c", "user.email=ipayout@localhost"]);
 
-/** Empty scratch folder (local git only, no remote) for one run. Idempotent. */
+// Scratch repository settings: long paths on Windows (deep .NET/Node trees pass 260 characters), the exact bytes
+// on disk (no line-ending conversion, so the reviewed diff is what gets delivered), readable file names.
+const SCRATCH_CONFIG = [["core.longpaths", "true"], ["core.autocrlf", "false"], ["core.safecrlf", "false"], ["core.quotePath", "false"]];
+
+/** A workspace counts as reusable only when its own .git is a working repository (not a leftover of a failed init). */
+function validScratch(worktree) {
+  if (!existsSync(join(worktree, ".git", "HEAD"))) return false;
+  const r = git(["rev-parse", "--absolute-git-dir"], { cwd: worktree });
+  if (r.code !== 0) return false;
+  const real = (p) => { try { return realpathSync.native(p).toLowerCase(); } catch { return null; } };
+  return real(r.out) !== null && real(r.out) === real(join(worktree, ".git"));
+}
+
+/** Empty scratch folder (local git only, no remote) for one run. Idempotent; repairs a half-created one. */
 export function createScratch({ settings, run, repo, branch }) {
-  const root = resolve(settings.workspaceRoot);
-  const worktree = join(root, ".ipayout", "worktrees", `${run.workItemId}-${slugify(run.title)}`);
-  const reused = existsSync(join(worktree, ".git"));
+  const worktree = join(scratchRoot(settings), "w", run.id); // short on purpose: Windows paths max out at 260
+  const reused = validScratch(worktree);
   if (!reused) {
+    rmSync(join(worktree, ".git"), { recursive: true, force: true }); // leftover of a failed attempt
     mkdirSync(worktree, { recursive: true });
-    mustGit(["init", "-q", "-b", branch], { cwd: worktree });
+    const r = git(["-c", "core.longpaths=true", "init", "-q", "--template=", "-b", branch], { cwd: worktree });
+    if (r.code !== 0) {
+      rmSync(join(worktree, ".git"), { recursive: true, force: true });
+      throw new Error(`could not create the local workspace ${worktree}: ${r.err || r.out}`);
+    }
+    for (const [k, v] of SCRATCH_CONFIG) mustGit(["config", k, v], { cwd: worktree });
   }
   return { worktree, branch, repo, mainPath: null, baseRef: null, reused };
 }
 
-/** Write one file fetched through the ado MCP into the scratch copy (path must stay inside it). */
+/** Write one file fetched through the ado MCP into the scratch copy (path must stay inside it, never in .git, and
+ *  never through a link that points elsewhere). */
 export function importFile(worktree, repoPath, content) {
-  const target = resolve(worktree, `.${String(repoPath).startsWith("/") ? "" : "/"}${repoPath}`);
-  if (!target.startsWith(resolve(worktree) + "/") || target.includes(`${resolve(worktree)}/.git/`)) throw new Error(`refusing path outside the workspace: ${repoPath}`);
+  const target = repoFileTarget(worktree, repoPath);
   mkdirSync(dirname(target), { recursive: true });
+  const real = relInside(canonical(worktree), canonical(target));
+  if (real === null || real.split("/")[0].toLowerCase() === ".git") throw new Error(`refusing a path that leads outside the workspace through a link: ${repoPath}`);
+  if (existsSync(target) && !lstatSync(target).isFile()) throw new Error(`refusing to replace a link or folder: ${repoPath}`);
   writeFileSync(target, content);
   return target;
+}
+
+/** A plain file (not a link, not hard-linked elsewhere): only these are delivered, so what was reviewed is what is sent. */
+export function isPlainFile(file) {
+  try { const st = lstatSync(file); return st.isFile() && st.nlink === 1; } catch { return false; }
 }
 
 export function commitAll(worktree, message, author, { allowEmpty = false } = {}) {
@@ -109,7 +148,7 @@ export function changes(run, { exclude = [] } = {}) {
   const ws = run.workspace;
   git(["add", "-A", "--intent-to-add"], { cwd: ws.worktree });
   const spec = exclude.length ? ["--", ".", ...exclude.map((e) => `:(exclude)${e}`)] : [];
-  return mustGit(["diff", "--name-status", "--no-renames", ws.baseRef, ...spec], { cwd: ws.worktree })
+  return mustGit(["-c", "core.quotePath=false", "diff", "--name-status", "--no-renames", ws.baseRef, ...spec], { cwd: ws.worktree })
     .split("\n").filter(Boolean).map((l) => { const [status, ...p] = l.split("\t"); return { status, path: p.join("\t") }; });
 }
 
@@ -122,10 +161,10 @@ export function repoConfig(worktree) {
   try { return JSON.parse(readFileSync(join(worktree, ".ipayout.json"), "utf8")); } catch { return {}; }
 }
 
-/** Repo-relative paths ("a/b.txt") that are outside the allowed folders (repo setting `paths`) and the change record. */
+/** Repo-relative paths ("a/b.txt") that are outside the allowed folders (repo setting `paths`) and the change record.
+ *  Exact letter case on every platform: this decides what is delivered. */
 export function outsidePaths(files, paths, ledgerDir) {
   if (!Array.isArray(paths) || !paths.length) return [];
-  const norm = (p) => String(p).replace(/^\/+/, "");
-  const allowed = [...paths.map((p) => norm(p).replace(/\/?$/, "/")), `${norm(ledgerDir)}/`];
-  return files.map(norm).filter((f) => !allowed.some((a) => f.startsWith(a)));
+  const norm = (p) => String(p).replaceAll("\\", "/").replace(/^\/+/, "");
+  return files.map(norm).filter((f) => !inAllowedFolders(f, [...paths, ledgerDir], { win: false }));
 }

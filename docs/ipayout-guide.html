@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ipayout Install Guide</title>
+<meta name="description" content="Install and use the ipayout Claude plugin on Windows, macOS and Linux: requirements, install steps, daily use, the ticket workflow, repository and company setup, troubleshooting.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #f3f5f9; --surface: #ffffff; --surface-2: #eef1f7; --line: #d3d9e5; --line-soft: #e3e7ef;
+  --fg: #121826; --muted: #586378; --accent: #2059d6; --accent-soft: #e6eefc; --accent-ink: #ffffff;
+  --warn: #8a5a00; --warn-soft: #fdf3e1; --ok: #14733f; --ok-soft: #e3f4ea; --bad: #b4202f;
+  --code-bg: #121826; --code-fg: #e5e9f1; --code-muted: #8a95a9;
+  --f-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --radius: 10px; --toc-w: 270px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0a0d13; --surface: #11161f; --surface-2: #171e2a; --line: #263042; --line-soft: #1c2433;
+    --fg: #e5e9f1; --muted: #8a95a9; --accent: #5b93ff; --accent-soft: #15233f; --accent-ink: #0a0d13;
+    --warn: #f2b45a; --warn-soft: #2a2010; --ok: #3fd07f; --ok-soft: #0f2a1b; --bad: #ff6b7a;
+    --code-bg: #070a0f; --code-fg: #e5e9f1; --code-muted: #7d889c;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0a0d13; --surface: #11161f; --surface-2: #171e2a; --line: #263042; --line-soft: #1c2433;
+  --fg: #e5e9f1; --muted: #8a95a9; --accent: #5b93ff; --accent-soft: #15233f; --accent-ink: #0a0d13;
+  --warn: #f2b45a; --warn-soft: #2a2010; --ok: #3fd07f; --ok-soft: #0f2a1b; --bad: #ff6b7a;
+  --code-bg: #070a0f; --code-fg: #e5e9f1; --code-muted: #7d889c;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.62 var(--f-body); -webkit-font-smoothing: antialiased; }
+a { color: var(--accent); text-underline-offset: 2px; }
+a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+code, kbd { font-family: var(--f-mono); font-size: .9em; }
+:not(pre) > code { background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 5px; padding: .08em .38em; white-space: nowrap; }
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 .35em; background: var(--surface); }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--accent); color: var(--accent-ink); padding: 8px 14px; border-radius: 6px; z-index: 10; }
+.skip:focus { left: 16px; }
+
+/* ---------- header ---------- */
+.top { background: var(--surface); border-bottom: 1px solid var(--line); }
+.top-inner { max-width: 1180px; margin: 0 auto; padding: 40px 24px 28px; }
+.eyebrow { font: 600 13px/1 var(--f-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.badge { font: 500 12px/1 var(--f-mono); letter-spacing: 0; text-transform: none; background: var(--accent-soft); color: var(--accent); padding: 5px 8px; border-radius: 999px; }
+h1 { font: 800 clamp(30px, 4.4vw, 46px)/1.08 var(--f-display); letter-spacing: -.02em; margin: 14px 0 12px; }
+.lead { font-size: 18px; color: var(--muted); max-width: 70ch; margin: 0 0 22px; }
+.facts { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 0 0 24px; padding: 0; list-style: none; color: var(--muted); font-size: 14.5px; }
+.facts li::before { content: "●"; color: var(--accent); font-size: 9px; margin-right: 8px; vertical-align: 2px; }
+
+.os-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+.os-label { font-size: 14px; color: var(--muted); }
+.seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { font: 600 14px/1 var(--f-body); color: var(--muted); background: transparent; border: 0; border-radius: 7px; padding: 9px 16px; cursor: pointer; }
+.seg button[aria-selected="true"] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 2px rgba(0,0,0,.12), 0 0 0 1px var(--line); }
+.os-hint { font-size: 13px; color: var(--muted); }
+
+/* ---------- layout ---------- */
+.layout { max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; display: grid; grid-template-columns: var(--toc-w) minmax(0, 1fr); gap: 48px; align-items: start; }
+.toc { position: sticky; top: 20px; max-height: calc(100vh - 40px); overflow: auto; font-size: 14.5px; }
+.toc-title { font: 700 12px/1 var(--f-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 4px 0 12px 12px; }
+.toc ol { list-style: none; margin: 0; padding: 0; counter-reset: toc; }
+.toc > nav > ol > li { counter-increment: toc; }
+.toc a { display: block; text-decoration: none; color: var(--muted); padding: 6px 12px; border-left: 2px solid var(--line-soft); line-height: 1.35; }
+.toc > nav > ol > li > a::before { content: counter(toc) ". "; font-variant-numeric: tabular-nums; color: var(--muted); opacity: .75; }
+.toc ol ol a { padding-left: 28px; font-size: 13.5px; }
+.toc a:hover { color: var(--fg); border-left-color: var(--line); }
+.toc a.active { color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
+.toc-mobile { display: none; }
+
+main { min-width: 0; }
+section { margin: 0 0 56px; }
+h2 { font: 700 26px/1.2 var(--f-display); letter-spacing: -.01em; margin: 0 0 6px; display: flex; gap: 12px; align-items: baseline; }
+h2 .num { font: 600 14px/1 var(--f-mono); color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 6px 8px; transform: translateY(-3px); }
+h3 { font: 700 18px/1.3 var(--f-display); margin: 28px 0 8px; }
+.sub { color: var(--muted); margin: 0 0 20px; max-width: 72ch; }
+p, li { max-width: 74ch; }
+
+/* ---------- steps ---------- */
+.steps { list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.step { counter-increment: step; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px 22px 18px 70px; margin: 0 0 14px; }
+.step::before { content: counter(step); position: absolute; left: 20px; top: 18px; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font: 700 15px/1 var(--f-display); }
+.step h3 { margin: 2px 0 6px; }
+.step > p:last-child, .step > :last-child { margin-bottom: 0; }
+
+/* ---------- OS blocks ---------- */
+.os-block { border: 1px solid var(--line-soft); border-radius: 8px; padding: 12px 14px; margin: 12px 0; background: var(--surface-2); }
+.os-tag { display: inline-block; font: 600 11.5px/1 var(--f-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 8px; }
+html[data-os] .os-block { border: 0; padding: 0; background: none; }
+html[data-os] .os-block .os-tag { display: none; }
+html[data-os="win"] [data-os-only]:not([data-os-only~="win"]),
+html[data-os="mac"] [data-os-only]:not([data-os-only~="mac"]),
+html[data-os="linux"] [data-os-only]:not([data-os-only~="linux"]) { display: none; }
+tr.is-current td { background: var(--accent-soft); }
+
+/* ---------- code ---------- */
+.code { position: relative; margin: 10px 0; border-radius: 8px; background: var(--code-bg); color: var(--code-fg); overflow: hidden; }
+.code-head { display: flex; justify-content: space-between; align-items: center; padding: 7px 8px 7px 14px; border-bottom: 1px solid rgba(255,255,255,.07); font: 500 12px/1 var(--f-mono); color: var(--code-muted); }
+.code pre { margin: 0; padding: 12px 14px 14px; overflow-x: auto; font: 13.5px/1.6 var(--f-mono); white-space: pre; }
+.copy { font: 600 12px/1 var(--f-body); color: var(--code-fg); background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+.copy:hover { background: rgba(255,255,255,.16); }
+.copy.done { color: #3fd07f; border-color: #3fd07f66; }
+
+/* ---------- callouts, tables ---------- */
+.note { border-radius: 8px; padding: 12px 16px; margin: 14px 0; border: 1px solid; font-size: 15px; }
+.note strong:first-child { display: block; margin-bottom: 2px; }
+.note.tip { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
+.note.warn { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+.note.ok { background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+.note p { margin: 0; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); margin: 12px 0; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+th, td { text-align: left; vertical-align: top; padding: 11px 14px; border-bottom: 1px solid var(--line-soft); }
+th { font: 600 12.5px/1.3 var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); background: var(--surface-2); }
+tr:last-child td { border-bottom: 0; }
+td:first-child { font-weight: 500; }
+.yes { color: var(--ok); font-weight: 600; }
+.no { color: var(--muted); }
+.filter { width: 100%; max-width: 420px; font: 15px var(--f-body); color: var(--fg); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; margin: 4px 0 6px; }
+.empty { color: var(--muted); padding: 14px; display: none; }
+
+/* ---------- ticket flow ---------- */
+.flow { list-style: none; margin: 0; padding: 0; position: relative; }
+.flow::before { content: ""; position: absolute; left: 17px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+.flow li { position: relative; padding: 0 0 18px 54px; }
+.flow .dot { position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 2px solid var(--line); font: 700 13px/1 var(--f-mono); color: var(--muted); }
+.flow li.you .dot { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+.flow h4 { font: 700 16px/1.3 var(--f-display); margin: 6px 0 2px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.flow p { margin: 0; color: var(--muted); }
+.pill { font: 600 11.5px/1 var(--f-body); letter-spacing: .04em; text-transform: uppercase; border-radius: 999px; padding: 4px 8px; }
+.pill.you { background: var(--accent); color: var(--accent-ink); }
+.pill.ask { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
+
+.cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 14px 0; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; }
+.card h4 { font: 700 15.5px/1.3 var(--f-display); margin: 0 0 6px; }
+.card p { margin: 0; color: var(--muted); font-size: 15px; }
+
+footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--muted); font-size: 14px; }
+
+/* ---------- responsive ---------- */
+@media (max-width: 920px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 0; padding-top: 20px; }
+  .toc { display: none; }
+  .toc-mobile { display: block; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin: 0 0 28px; }
+  .toc-mobile summary { cursor: pointer; padding: 14px 16px; font-weight: 600; }
+  .toc-mobile ol { margin: 0; padding: 0 16px 14px 36px; }
+  .toc-mobile li { margin: 4px 0; }
+}
+@media (max-width: 560px) {
+  .top-inner { padding: 28px 16px 22px; }
+  .layout { padding: 16px 16px 64px; }
+  footer { padding: 0 16px 40px; }
+  .step { padding: 16px 16px 14px 56px; }
+  .step::before { left: 14px; top: 15px; width: 28px; height: 28px; font-size: 14px; }
+  .seg button { padding: 9px 12px; }
+  .cards { grid-template-columns: minmax(0, 1fr); }
+  th, td { padding: 10px 11px; }
+}
+
+/* ---------- print: every system, no navigation ---------- */
+@media print {
+  :root { --bg: #fff; --surface: #fff; --surface-2: #f4f4f4; --code-bg: #f4f4f4; --code-fg: #111; --code-muted: #555; }
+  .toc, .toc-mobile, .os-bar, .copy, .filter, .skip { display: none !important; }
+  .layout { display: block; padding: 0; }
+  html[data-os] [data-os-only] { display: block !important; }
+  html[data-os] .os-block { border: 1px solid #ccc; padding: 10px 12px; }
+  html[data-os] .os-block .os-tag { display: inline-block; }
+  section { break-inside: avoid-page; }
+  .step, .code { break-inside: avoid; }
+  a { color: inherit; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the guide</a>
+
+<header class="top">
+  <div class="top-inner">
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.7.0</span></div>
+    <h1>Install and use guide</h1>
+    <p class="lead">ipayout turns an Azure Boards ticket into a tested, independently reviewed <strong>draft pull request</strong> with Claude. You approve the plan and the delivery; a person always merges.</p>
+    <ul class="facts">
+      <li>Windows, macOS and Linux</li>
+      <li>Claude desktop app, terminal or VS Code</li>
+      <li>About 10 minutes, once per computer</li>
+      <li>Your own Microsoft sign-in — no tokens</li>
+    </ul>
+    <div class="os-bar">
+      <span class="os-label" id="os-label">Show the steps for</span>
+      <div class="seg" role="tablist" aria-labelledby="os-label">
+        <button type="button" role="tab" data-os="win" aria-selected="false">Windows</button>
+        <button type="button" role="tab" data-os="mac" aria-selected="false">macOS</button>
+        <button type="button" role="tab" data-os="linux" aria-selected="false">Linux</button>
+      </div>
+      <span class="os-hint" id="os-hint" aria-live="polite"></span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <aside class="toc" aria-label="Table of contents">
+    <div class="toc-title">Contents</div>
+    <nav>
+      <ol>
+        <li><a href="#overview">How it works</a></li>
+        <li><a href="#requirements">What you need</a></li>
+        <li><a href="#install">Install</a>
+          <ol>
+            <li><a href="#step-tools">Install Node.js and Git</a></li>
+            <li><a href="#step-restart">Restart Claude</a></li>
+            <li><a href="#step-plugin">Add the plugin</a></li>
+            <li><a href="#step-settings">Enter the settings</a></li>
+            <li><a href="#step-setup">Run /ipayout:setup</a></li>
+          </ol>
+        </li>
+        <li><a href="#session">Every session</a></li>
+        <li><a href="#commands">Commands</a></li>
+        <li><a href="#ticket">Working on a ticket</a></li>
+        <li><a href="#more">Review comments, runs, history</a></li>
+        <li><a href="#repo">Repository setup</a></li>
+        <li><a href="#admin">Company setup (admins)</a></li>
+        <li><a href="#chrome">Optional: Claude in Chrome</a></li>
+        <li><a href="#trouble">Troubleshooting</a></li>
+        <li><a href="#update">Update and remove</a></li>
+        <li><a href="#data">Data rules</a></li>
+      </ol>
+    </nav>
+  </aside>
+
+  <main id="main">
+    <details class="toc-mobile">
+      <summary>Contents</summary>
+      <ol>
+        <li><a href="#overview">How it works</a></li>
+        <li><a href="#requirements">What you need</a></li>
+        <li><a href="#install">Install</a></li>
+        <li><a href="#session">Every session</a></li>
+        <li><a href="#commands">Commands</a></li>
+        <li><a href="#ticket">Working on a ticket</a></li>
+        <li><a href="#more">Review comments, runs, history</a></li>
+        <li><a href="#repo">Repository setup</a></li>
+        <li><a href="#admin">Company setup (admins)</a></li>
+        <li><a href="#chrome">Optional: Claude in Chrome</a></li>
+        <li><a href="#trouble">Troubleshooting</a></li>
+        <li><a href="#update">Update and remove</a></li>
+        <li><a href="#data">Data rules</a></li>
+      </ol>
+    </details>
+
+    <!-- 1 -->
+    <section id="overview">
+      <h2><span class="num">01</span>How it works</h2>
+      <p class="sub">Pick a ticket on your Azure Board. Claude reads it, asks you about anything unclear, plans, codes, runs the checks and opens a draft pull request linked to the ticket.</p>
+      <div class="cards">
+        <div class="card"><h4>Your own sign-in</h4><p>Everything in Azure DevOps goes through Microsoft's Azure DevOps MCP server as you. The sign-in lasts for one session.</p></div>
+        <div class="card"><h4>You decide twice</h4><p>You approve the plan before any change and the delivery before anything is committed. A critic challenges both.</p></div>
+        <div class="card"><h4>Strict limits</h4><p>One project, your repositories, the folders the repository allows, the ticket you approved. No merging, voting or deleting.</p></div>
+        <div class="card"><h4>Proof, not claims</h4><p>Ticket states, commits and the pull request are recorded from Azure DevOps's own answers, with an audit trail.</p></div>
+      </div>
+    </section>
+
+    <!-- 2 -->
+    <section id="requirements">
+      <h2><span class="num">02</span>What you need</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Item</th><th>Needed?</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>Claude — desktop app, terminal or VS Code</td><td class="yes">Yes</td><td>The desktop app (Code tab) exists for Windows and macOS. On Linux use Claude Code in a terminal or VS Code.</td></tr>
+            <tr><td>Node.js 20 or later</td><td class="yes">Yes</td><td>Runs the plugin and Microsoft's Azure DevOps connection.</td></tr>
+            <tr><td>Git</td><td class="yes">Yes</td><td>Used only on your computer, for comparing changes.</td></tr>
+            <tr><td>A web browser on the same computer</td><td class="yes">Yes</td><td>For the Microsoft sign-in. Remote (SSH) and desktop-less computers are not supported.</td></tr>
+            <tr><td>Azure DevOps work account</td><td class="yes">Yes</td><td>Your company's organization, connected to Microsoft Entra ID, with access to your project.</td></tr>
+            <tr><td>Administrator rights</td><td>Only to install</td><td>Needed for Node.js and Git. Or ask IT to install them.</td></tr>
+            <tr><td>Access token (PAT), git sign-in</td><td class="no">No</td><td>You sign in with your work account in the browser.</td></tr>
+            <tr><td>Claude in Chrome extension</td><td class="no">Optional</td><td>ipayout does not use it.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3 -->
+    <section id="install">
+      <h2><span class="num">03</span>Install</h2>
+      <p class="sub">Once per computer. Choose your system at the top of the page to see only its steps.</p>
+
+      <ol class="steps">
+        <li class="step" id="step-tools">
+          <h3>Install Node.js and Git</h3>
+          <div class="note tip"><strong>Prefer not to type commands?</strong><p>Go to step 3. In step 5, <code>/ipayout:setup</code> offers to install them for you on Windows and macOS, and shows the exact commands on Linux.</p></div>
+
+          <div class="os-block" data-os-only="win">
+            <span class="os-tag">Windows</span>
+            <p>Open <strong>PowerShell</strong> and run both commands. Approve each Windows prompt.</p>
+            <div class="code"><div class="code-head"><span>PowerShell</span><button class="copy" type="button">Copy</button></div><pre><code>winget install --id OpenJS.NodeJS.LTS --exact --source winget
+winget install --id Git.Git --exact --source winget</code></pre></div>
+          </div>
+
+          <div class="os-block" data-os-only="mac">
+            <span class="os-tag">macOS</span>
+            <p>Open <strong>Terminal</strong> and run:</p>
+            <div class="code"><div class="code-head"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>brew install node git</code></pre></div>
+            <p>No Homebrew? Install the macOS package from <a href="https://nodejs.org">nodejs.org</a>, then run <code>xcode-select --install</code> for Git.</p>
+          </div>
+
+          <div class="os-block" data-os-only="linux">
+            <span class="os-tag">Linux</span>
+            <p>Open a terminal. <strong>Debian / Ubuntu</strong> (the distribution's own Node.js is often older than 20, so this uses the NodeSource package):</p>
+            <div class="code"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>sudo apt-get install -y git
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - &amp;&amp; sudo apt-get install -y nodejs</code></pre></div>
+            <p><strong>Fedora / RHEL:</strong></p>
+            <div class="code"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>sudo dnf install -y git nodejs</code></pre></div>
+          </div>
+
+          <p>Check that both work. <code>node --version</code> must show <strong>v20</strong> or later.</p>
+          <div class="code"><div class="code-head"><span>any system</span><button class="copy" type="button">Copy</button></div><pre><code>node --version
+git --version</code></pre></div>
+        </li>
+
+        <li class="step" id="step-restart">
+          <h3>Restart Claude</h3>
+          <p>Claude only finds newly installed programs after a full restart.</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>You use</th><th>Restart</th></tr></thead>
+              <tbody>
+                <tr data-os-row="win"><td>Desktop app on Windows</td><td>Right-click the Claude icon near the clock → <strong>Quit</strong>, then open Claude again. Closing the window is not enough.</td></tr>
+                <tr data-os-row="mac"><td>Desktop app on macOS</td><td>Press <kbd>Cmd</kbd>+<kbd>Q</kbd>, then open Claude again.</td></tr>
+                <tr data-os-row="win mac linux"><td>Terminal</td><td>Type <code>/exit</code>, open a <strong>new</strong> terminal, run <code>claude</code>.</td></tr>
+                <tr data-os-row="win mac linux"><td>VS Code</td><td>Quit and reopen VS Code.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </li>
+
+        <li class="step" id="step-plugin">
+          <h3>Add the plugin</h3>
+          <p><strong>Desktop app:</strong> open the <strong>Code</strong> tab, choose a work folder (for example <code>Documents/ai-work</code>), then <strong>+</strong> → <strong>Plugins</strong> → <strong>Add marketplace</strong> → enter <code>DavitGadyan/ipayout-claude-plugin</code> → install <strong>ipayout</strong>.</p>
+          <p><strong>Terminal or VS Code:</strong> type these two commands in Claude.</p>
+          <div class="code"><div class="code-head"><span>Claude prompt</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin marketplace add DavitGadyan/ipayout-claude-plugin
+/plugin install ipayout@ipayout-tools</code></pre></div>
+        </li>
+
+        <li class="step" id="step-settings">
+          <h3>Enter the two settings</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Setting</th><th>Enter</th></tr></thead>
+              <tbody>
+                <tr><td>Azure DevOps organization</td><td>The part after <code>dev.azure.com/</code> in your Azure DevOps address. Your admin can tell you.</td></tr>
+                <tr><td>Approval mode</td><td>Keep <code>ask</code>: Claude asks once before coding and once before delivering.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>Then restart Claude again (step 2). To change the settings later: desktop app <strong>Plugins → ipayout → Configure</strong>; terminal <code>/plugin</code> → ipayout.</p>
+        </li>
+
+        <li class="step" id="step-setup">
+          <h3>Run <code>/ipayout:setup</code></h3>
+          <p>Type it in Claude. It checks everything and fixes what it can:</p>
+          <ul>
+            <li>Node.js and Git — offers to install them if missing</li>
+            <li>the organization setting</li>
+            <li>Microsoft's Azure DevOps MCP server — downloads it</li>
+            <li>your Microsoft sign-in, projects and repositories</li>
+            <li>the board's review state, and whether Claude in Chrome is connected (optional)</li>
+          </ul>
+          <div class="note ok"><strong>Done when you see “Ready”.</strong><p>Otherwise it ends with the one thing to do next.</p></div>
+        </li>
+      </ol>
+    </section>
+
+    <!-- 4 -->
+    <section id="session">
+      <h2><span class="num">04</span>Every session</h2>
+      <ol class="steps">
+        <li class="step"><h3>Type <code>/ipayout:start</code></h3><p>This connects Claude to Azure DevOps for this session.</p></li>
+        <li class="step"><h3>Sign in with your work account</h3><p>A Microsoft sign-in opens in your browser. Being signed in to Azure DevOps in your browser is not enough — this sign-in is for Claude. It lasts for this session only and ends when you close it.</p></li>
+        <li class="step"><h3>Pick your project</h3><p>You only see projects you have access to. Every later step is limited to that project and its repositories.</p></li>
+        <li class="step"><h3>Start working</h3><p>Type <code>/ipayout:board</code> to see what needs attention, then <code>/ipayout:ticket 123</code> — or just say <em>“implement the next ticket”</em>.</p></li>
+      </ol>
+    </section>
+
+    <!-- 5 -->
+    <section id="commands">
+      <h2><span class="num">05</span>Commands</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Command</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td><code>/ipayout:start</code></td><td>Sign in and choose a project. Run first in every session.</td></tr>
+            <tr><td><code>/ipayout:setup</code></td><td>Install and check everything on this computer and for your account.</td></tr>
+            <tr><td><code>/ipayout:board</code></td><td>Tickets that need attention: ready to start, in progress, waiting for the author, in review.</td></tr>
+            <tr><td><code>/ipayout:ticket 123</code></td><td>Take ticket 123 to a tested, reviewed draft pull request.</td></tr>
+            <tr><td><code>/ipayout:pr-fix &lt;repo&gt; &lt;pr&gt;</code></td><td>Act on review comments on a pull request.</td></tr>
+            <tr><td><code>/ipayout:runs</code></td><td>Show, resume or cancel unfinished work, with its audit trail.</td></tr>
+            <tr><td><code>/ipayout:history</code></td><td>Delivered tickets, grouped by who asked for them. Exports CSV or Markdown.</td></tr>
+            <tr><td><code>/ipayout:admin</code></td><td>Company setup checklist for administrators.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 6 -->
+    <section id="ticket">
+      <h2><span class="num">06</span>Working on a ticket</h2>
+      <p class="sub">What happens after <code>/ipayout:ticket</code>. Claude shows each stage as <code>[n/10 Stage]</code>. Blue stages wait for you.</p>
+      <ol class="flow">
+        <li><span class="dot">1</span><h4>Ticket</h4><p>Claude reads the ticket and its comments. It stops if the ticket is done or someone else has claimed it.</p></li>
+        <li><span class="dot">2</span><h4>Clarify <span class="pill ask">may ask you</span></h4><p>Anything unclear becomes a short question with options — or, if you choose, a question to the ticket's author.</p></li>
+        <li><span class="dot">3</span><h4>Repository <span class="pill ask">may ask you</span></h4><p>Taken from the ticket's <code>repo:</code> tag. Without one, Claude compares your repositories and recommends the best match.</p></li>
+        <li class="you"><span class="dot">4</span><h4>Plan <span class="pill you">you approve</span></h4><p>Claude writes the plan: changes, files, checks, risks. A critic challenges it. Nothing changes before you approve.</p></li>
+        <li><span class="dot">5</span><h4>Start in Azure DevOps</h4><p>A ticket branch is created. The ticket moves to in progress, is assigned to you and tagged <code>claude-active</code>.</p></li>
+        <li><span class="dot">6</span><h4>Build</h4><p>The branch is copied into a temporary folder on your computer. Only the planned files are changed.</p></li>
+        <li><span class="dot">7</span><h4>Checks</h4><p>The repository's own checks run (from <code>.ipayout.json</code>), with real exit codes.</p></li>
+        <li><span class="dot">8</span><h4>Code review</h4><p>An independent reviewer checks the actual changes against the ticket. Up to two rounds of fixes.</p></li>
+        <li class="you"><span class="dot">9</span><h4>Final check and delivery <span class="pill you">you approve</span></h4><p>The critic checks the finished change. You approve delivery and choose the pull request's reviewers.</p></li>
+        <li><span class="dot">10</span><h4>Deliver</h4><p>The exact reviewed files are committed to the branch. A draft pull request opens with your reviewers, and the ticket moves to In Review. A person merges.</p></li>
+      </ol>
+      <div class="note tip"><strong>Approval mode “auto”</strong><p>Claude does not stop at stages 4 and 9, but still stops when the critic blocks, checks fail, the review is not approved or the ticket is unclear.</p></div>
+    </section>
+
+    <!-- 7 -->
+    <section id="more">
+      <h2><span class="num">07</span>Review comments, runs and history</h2>
+      <h3>Review comments on a pull request</h3>
+      <p><code>/ipayout:pr-fix &lt;repo&gt; &lt;pr&gt;</code> reads the open comments, plans one change per comment, and follows the same approve → change → check → review → approve path on the same branch. It then replies on each comment.</p>
+      <h3>Unfinished work</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Type</th><th>Result</th></tr></thead>
+          <tbody>
+            <tr><td><code>/ipayout:runs</code></td><td>List of unfinished and recent runs.</td></tr>
+            <tr><td><code>/ipayout:runs &lt;run id&gt; audit</code></td><td>The run's report and its last audit events.</td></tr>
+            <tr><td><code>/ipayout:runs &lt;run id&gt; resume</code></td><td>Continue where it stopped, without repeating finished steps.</td></tr>
+            <tr><td><code>/ipayout:runs &lt;run id&gt; cancel</code></td><td>Stop safely. The branch and the temporary folder are kept for inspection.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <h3>History</h3>
+      <p><code>/ipayout:history</code> lists every delivered ticket by requester, from the change records committed with each pull request. Add <code>csv</code> or <code>md</code> to export.</p>
+    </section>
+
+    <!-- 8 -->
+    <section id="repo">
+      <h2><span class="num">08</span>Repository setup</h2>
+      <p class="sub">Before the first ticket in a repository. The team adds this through a normal pull request.</p>
+      <ul>
+        <li><strong>Tag tickets</strong> with <code>repo:&lt;repository name&gt;</code>, or Claude asks which repository.</li>
+        <li><strong>Permissions:</strong> you can edit work items, create branches, contribute code and open pull requests.</li>
+        <li><strong>Add <code>.ipayout.json</code></strong> on the default branch: the folders tickets may change, and the check commands.</li>
+      </ul>
+      <div class="code"><div class="code-head"><span>.ipayout.json</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "paths": ["src/"],
+  "checks": [{ "name": "tests", "run": "npm ci &amp;&amp; npm test", "cwd": "." }]
+}</code></pre></div>
+      <div class="note warn"><strong>Checks run on each developer's own computer.</strong><p>They run in <code>cmd.exe</code> on Windows and <code>sh</code> on macOS and Linux. Use commands that work on every system your team uses — for example <code>dotnet test</code> or <code>npm test</code>, not <code>grep</code> or shell scripts.</p></div>
+      <p>Optional: a <code>CLAUDE.md</code> with the repository's rules, and <code>"reviewers"</code> in <code>.ipayout.json</code> as default reviewer suggestions. The default limit is 400 files per repository.</p>
+    </section>
+
+    <!-- 9 -->
+    <section id="admin">
+      <h2><span class="num">09</span>Company setup (admins)</h2>
+      <p class="sub">Once per company. Full details: <code>docs/COMPANY_SETUP.md</code>, or run <code>/ipayout:admin</code>.</p>
+      <ol class="steps">
+        <li class="step"><h3>Microsoft Entra ID</h3><p>The Azure DevOps organization must be connected to Microsoft Entra ID (Organization settings → Microsoft Entra). Company organizations normally are.</p></li>
+        <li class="step"><h3>Sign-in approval</h3><p>Nothing to register. If your tenant restricts user consent to apps, an admin approves Microsoft's sign-in once, when the first user signs in.</p></li>
+        <li class="step"><h3>Give the plugin to users</h3><p>Users add the marketplace themselves, or you install it for everyone with Claude managed settings:</p>
+          <div class="code"><div class="code-head"><span>managed settings (JSON)</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "extraKnownMarketplaces": {
+    "ipayout-tools": {
+      "source": { "source": "github", "repo": "DavitGadyan/ipayout-claude-plugin" },
+      "autoUpdate": true
+    }
+  },
+  "enabledPlugins": { "ipayout@ipayout-tools": true }
+}</code></pre></div>
+          <p>Each user still enters the organization once. To control updates, fork the repository and give users your copy.</p>
+        </li>
+        <li class="step"><h3>“In Review” board state (recommended)</h3><p>Organization settings → Process → your process → <em>Create inherited process</em> → each ticket type → States → New state <strong>In Review</strong>, category <strong>Resolved</strong> → switch the project to the inherited process.</p></li>
+      </ol>
+    </section>
+
+    <!-- 10 -->
+    <section id="chrome">
+      <h2><span class="num">10</span>Optional: Claude in Chrome</h2>
+      <p>ipayout does not need it: the Microsoft sign-in opens in your normal browser. If you want Claude to work in Chrome for other tasks:</p>
+      <ol>
+        <li>Install <a href="https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn">Claude from the Chrome Web Store</a>.</li>
+        <li>Sign in to the extension with your Claude account (a Claude plan, not an API key).</li>
+        <li>Connect it to Claude — in a terminal session type <code>/chrome</code>.</li>
+      </ol>
+      <p><code>/ipayout:setup</code> shows whether it is connected.</p>
+    </section>
+
+    <!-- 11 -->
+    <section id="trouble">
+      <h2><span class="num">11</span>Troubleshooting</h2>
+      <p class="sub">Run <code>/ipayout:setup</code> first — it finds most problems and says what to do. Or search the list below.</p>
+      <label for="trouble-filter" class="os-label">Search problems</label><br>
+      <input id="trouble-filter" class="filter" type="search" placeholder="e.g. certificate, proxy, Connection closed" autocomplete="off">
+      <div class="table-wrap">
+        <table id="trouble-table">
+          <thead><tr><th>You see</th><th>Do this</th></tr></thead>
+          <tbody>
+            <tr><td>“ipayout is not ready on this computer” when a session starts</td><td>Follow the message, or run <code>/ipayout:setup</code>.</td></tr>
+            <tr><td>“Connection closed”, or the ipayout tools are missing</td><td>Install Node.js (<a href="#step-tools">step 1</a>), then restart Claude (<a href="#step-restart">step 2</a>).</td></tr>
+            <tr><td>No sign-in window opens</td><td>Run <code>/ipayout:setup</code> — it downloads and reconnects the Azure DevOps connection. On Linux a desktop browser must be the default browser.</td></tr>
+            <tr><td>“Failed to fetch tenant” or a wrong organization</td><td>The organization setting is wrong (<a href="#step-settings">step 4</a>): exactly the part after <code>dev.azure.com/</code>.</td></tr>
+            <tr><td>The sign-in asks for admin approval (AADSTS65001, AADSTS90094)</td><td>Your company must approve it once — ask your Microsoft Entra admin.</td></tr>
+            <tr><td>“personal account” or AADSTS50020</td><td>Sign in with your work account, not a personal Microsoft account.</td></tr>
+            <tr><td>Multi-factor prompt (AADSTS50076)</td><td>Finish the multi-factor step in the browser, then run <code>/ipayout:start</code> again.</td></tr>
+            <tr><td>TF400813, 401, “not authorized”</td><td>Your account has no access to this organization or project — ask its admin.</td></tr>
+            <tr><td>Proxy or network error (ENOTFOUND, ETIMEDOUT, ECONNRESET)</td><td>Check VPN or proxy. Ask IT for the proxy address; <code>/ipayout:setup</code> shows the npm proxy commands.</td></tr>
+            <tr><td>Certificate error (SELF_SIGNED_CERT_IN_CHAIN)</td><td>Ask IT for the company root certificate, set the environment variable <code>NODE_EXTRA_CA_CERTS</code> to its file, restart Claude.</td></tr>
+            <tr><td>“Filename too long” (Windows)</td><td>Update the plugin to 5.7.0 or later.</td></tr>
+            <tr><td>Your project is missing from the list</td><td>Ask the project admin to give you access.</td></tr>
+            <tr><td>“Branch … not created” or a permission error</td><td>You lack Contribute or Create branch on that repository — ask the project admin.</td></tr>
+            <tr><td>“The MCP can only create or update files”</td><td>Deleting, renaming and binary files are done by a person in the pull request.</td></tr>
+            <tr><td>“Blocked by i-payout guard”, “critic BLOCKED”, “limited to project”</td><td>A safety rule stopped an action, as intended. Claude explains which rule and what you can decide.</td></tr>
+          </tbody>
+        </table>
+        <div class="empty" id="trouble-empty">No match. Run <code>/ipayout:setup</code> and show its result to your admin.</div>
+      </div>
+    </section>
+
+    <!-- 12 -->
+    <section id="update">
+      <h2><span class="num">12</span>Update and remove</h2>
+      <h3>Update</h3>
+      <p>Update the marketplace and the plugin from the Plugins screen, then restart Claude. In a terminal:</p>
+      <div class="code"><div class="code-head"><span>Claude prompt</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin marketplace update ipayout-tools</code></pre></div>
+      <h3>Remove</h3>
+      <p>Uninstall <strong>ipayout</strong> from the Plugins screen, or in a terminal:</p>
+      <div class="code"><div class="code-head"><span>Claude prompt</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin uninstall ipayout@ipayout-tools</code></pre></div>
+      <p>The plugin keeps run records in <code>.ipayout</code> in your home folder, and temporary ticket copies in <code>.ipayout</code> inside your work folder or in <code>ipayout-work</code> in your home folder. Delete them if you no longer need them.</p>
+    </section>
+
+    <!-- 13 -->
+    <section id="data">
+      <h2><span class="num">13</span>Data rules</h2>
+      <div class="note warn"><strong>Keep sensitive data out.</strong><p>No card data, customer personal information or secrets in tickets or repositories used with Claude. Projects in PCI-DSS scope need your compliance team's approval first.</p></div>
+    </section>
+  </main>
+</div>
+
+<footer>ipayout v5.7.0 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
+
+<script>
+(function () {
+  var root = document.documentElement;
+  var store = {
+    get: function () { try { return localStorage.getItem("ipayout-guide-os"); } catch (e) { return null; } },
+    set: function (v) { try { localStorage.setItem("ipayout-guide-os", v); } catch (e) {} }
+  };
+  var NAMES = { win: "Windows", mac: "macOS", linux: "Linux" };
+
+  function detect() {
+    var p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
+    if (p.indexOf("win") > -1) return "win";
+    if (p.indexOf("mac") > -1 || p.indexOf("iphone") > -1 || p.indexOf("ipad") > -1) return "mac";
+    if (p.indexOf("linux") > -1 || p.indexOf("x11") > -1 || p.indexOf("cros") > -1) return "linux";
+    return null;
+  }
+
+  var tabs = Array.prototype.slice.call(document.querySelectorAll(".seg [data-os]"));
+  var hint = document.getElementById("os-hint");
+  function setOS(os, how) {
+    root.setAttribute("data-os", os);
+    tabs.forEach(function (t) {
+      var on = t.getAttribute("data-os") === os;
+      t.setAttribute("aria-selected", on ? "true" : "false");
+      t.tabIndex = on ? 0 : -1;
+    });
+    document.querySelectorAll("[data-os-row]").forEach(function (r) {
+      var list = r.getAttribute("data-os-row").split(" ");
+      r.classList.toggle("is-current", list.length === 1 && list[0] === os);
+    });
+    hint.textContent = how === "detected" ? "Detected " + NAMES[os] + " — change it if needed." : "";
+  }
+  tabs.forEach(function (t, i) {
+    t.addEventListener("click", function () { setOS(t.getAttribute("data-os"), "chosen"); store.set(t.getAttribute("data-os")); });
+    t.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      var next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+      next.focus(); next.click();
+    });
+  });
+  var saved = store.get();
+  if (saved && NAMES[saved]) setOS(saved, "chosen");
+  else setOS(detect() || "win", detect() ? "detected" : "chosen");
+
+  // copy buttons
+  document.querySelectorAll(".code").forEach(function (block) {
+    var btn = block.querySelector(".copy");
+    var code = block.querySelector("pre");
+    if (!btn || !code) return;
+    btn.addEventListener("click", function () {
+      var text = code.innerText.replace(/\n$/, "");
+      function done(ok) {
+        btn.textContent = ok ? "Copied" : "Select and copy";
+        btn.classList.toggle("done", ok);
+        setTimeout(function () { btn.textContent = "Copy"; btn.classList.remove("done"); }, 1600);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
+      else {
+        var ta = document.createElement("textarea");
+        ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+        document.body.appendChild(ta); ta.select();
+        var ok = false; try { ok = document.execCommand("copy"); } catch (e) {}
+        document.body.removeChild(ta); done(ok);
+      }
+    });
+  });
+
+  // table of contents: highlight the section on screen
+  var links = Array.prototype.slice.call(document.querySelectorAll(".toc a"));
+  var byId = {};
+  links.forEach(function (a) { byId[a.getAttribute("href").slice(1)] = a; });
+  var targets = Object.keys(byId).map(function (id) { return document.getElementById(id); }).filter(Boolean);
+  if (links[0]) links[0].classList.add("active");
+  if ("IntersectionObserver" in window) {
+    var visible = {};
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { visible[e.target.id] = e.isIntersecting; });
+      var current = null;
+      for (var i = 0; i < targets.length; i++) if (visible[targets[i].id]) current = targets[i].id; // innermost: a step inside its section
+      if (!current) return;
+      links.forEach(function (a) { a.classList.remove("active"); });
+      byId[current].classList.add("active");
+      var parentSection = byId[current].closest("li ol") && byId[current].closest("li ol").parentElement.querySelector(":scope > a");
+      if (parentSection) parentSection.classList.add("active");
+    }, { rootMargin: "-10% 0px -70% 0px" });
+    targets.forEach(function (t) { io.observe(t); });
+  }
+
+  // mobile contents: close after choosing
+  document.querySelectorAll(".toc-mobile a").forEach(function (a) {
+    a.addEventListener("click", function () { document.querySelector(".toc-mobile").open = false; });
+  });
+
+  // troubleshooting search
+  var filter = document.getElementById("trouble-filter");
+  var rows = Array.prototype.slice.call(document.querySelectorAll("#trouble-table tbody tr"));
+  var empty = document.getElementById("trouble-empty");
+  filter.addEventListener("input", function () {
+    var q = filter.value.trim().toLowerCase();
+    var shown = 0;
+    rows.forEach(function (r) {
+      var hit = !q || r.textContent.toLowerCase().indexOf(q) > -1;
+      r.style.display = hit ? "" : "none";
+      if (hit) shown++;
+    });
+    empty.style.display = shown ? "none" : "block";
+  });
+})();
+</script>
+</body>
+</html>

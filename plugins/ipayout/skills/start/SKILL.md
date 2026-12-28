@@ -7,12 +7,16 @@ description: Start an ipayout session - sign in to Azure DevOps through the ado 
 
 Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md`.
 
-1. **Prerequisites** — `factory` `status`: Node and git present (else tell the user what to install). If
-   `organization` is not set: "Plugins → ipayout → Configure → Azure DevOps organization", stop.
-2. **Sign in** — tell the user: "A Microsoft sign-in window may open — sign in with your work account." Then call
-   `ado` `core_list_projects`. The first `ado` call opens Microsoft's sign-in in the browser (the plugin never sees
-   it); it lasts for this session only. If the ado tools are missing: "Plugins → ipayout must be enabled and Node.js
-   installed; restart Claude." Errors about personal accounts → the organization must use Microsoft Entra ID.
+1. **Prerequisites** — `factory` `status`. `ready: false` → show the `fix` of each `prerequisites` item with
+   `ok: false`, offer `/ipayout:setup` (it installs what is missing), stop. No `factory` tools at all → Node.js is
+   missing or Claude must be restarted: run `/ipayout:setup` step 1.
+2. **Sign in** — tell the user: "A Microsoft sign-in window may open in your browser — sign in with your work
+   account." Then call `ado` `core_list_projects`. The first `ado` call opens Microsoft's sign-in (the plugin never
+   sees it); it lasts for this session only. Being signed in to Azure DevOps in a browser does not replace it.
+   - `ado` tools missing or not connected → `factory` `status` → `adoServer`: show its `problem` and `fix` if set;
+     otherwise "run `/ipayout:setup` — it downloads the Azure DevOps MCP server and reconnects it". Stop.
+   - Any error → find it in CONVENTIONS **When something fails** and tell the user that fix in one or two
+     sentences (also check `status.adoServer.problem`). Never retry the sign-in more than once on your own.
 3. **Project** — the projects returned are exactly the ones this user may see. One → confirm it; several →
    AskUserQuestion (up to 4, most recent first; "Other" lets them type a name from the list). Never offer a
    project that was not returned.

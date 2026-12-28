@@ -44,7 +44,8 @@ Report only what tools returned.
 6. **Build** — `factory` `workspace_prepare` → `ado` `repo_file` list_directory (recursive, version = planned
    branch, versionType Branch; if the repo's `.ipayout.json` lists `paths`, list only those folders and also fetch
    `/.ipayout.json` and `/CLAUDE.md`) → `ado` `repo_file` get_content for every listed file (same version; skip binaries)
-   — the plugin writes each file into the workspace — → `factory` `workspace_ready` (skipped = binaries).
+   — the plugin writes each file into the workspace (a hook message "was NOT written" → stop, CONVENTIONS **When
+   something fails**) — → `factory` `workspace_ready` (skipped = binaries).
    Then edit **only under `editHere`**, only planned files.
 7. **Checks** — `run_checks` until `allPassed: true` (show commands, exit codes).
 8. **Code review** — **ipayout:reviewer** → `review_record` **before touching any file** (edits are blocked while a
@@ -67,7 +68,8 @@ Report only what tools returned.
    auto mode (type a name in "Other", resolved as above). Never open a PR without a reviewer.
 10. **Deliver** — `factory` `delivery_files` (adds the change record; returns the changed files) → `ado`
     `repo_file_write` for each file, one at a time, with `content: "@ipayout:file"` — **never paste file contents**;
-    the plugin inserts the exact reviewed file → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
+    the plugin inserts the exact reviewed file; if the guard blocks a write, stop and show its message (never paste
+    the content instead) → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
     `isDraft: true`, source = run branch, target = default branch, title `#<id> <title>`, `workItems: "<id>"`,
     description (ticket, changes, checks with exit codes, review, critic points, risks, run id).
     Reviewers = the people chosen in step 9 (auto mode: the defaults). Look each one up with

@@ -2,7 +2,7 @@
 //   <ledger dir>/<requester>/<YYYY-MM-DD>-wi<id>[-fix-<n>].md
 // One file per request means parallel PRs never conflict. The JSON block at the end is machine-readable.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { dirname, join, posix, relative } from "node:path";
 
 const MARK = "ipayout-ledger";
 export const slugPerson = (p) =>
@@ -11,7 +11,7 @@ export const slugPerson = (p) =>
 export function ledgerPath(run, dir) {
   const day = (run.ledgerDate || new Date().toISOString()).slice(0, 10); // delivery date
   const suffix = run.kind === "pr_fix" ? `-fix-${run.id.split("-").pop()}` : "";
-  return join(dir, slugPerson(run.request?.requestedBy), `${day}-wi${run.workItemId}${suffix}.md`);
+  return posix.join(dir, slugPerson(run.request?.requestedBy), `${day}-wi${run.workItemId}${suffix}.md`); // repo path: "/" everywhere
 }
 
 export function ledgerEntry(run, files) {
@@ -92,7 +92,7 @@ export function readLedgerDir(root, dir) {
       if (statSync(p).isDirectory()) walk(p);
       else if (f.endsWith(".md")) {
         const e = parseLedger(readFileSync(p, "utf8"));
-        if (e) out.push({ ...e, file: relative(root, p) });
+        if (e) out.push({ ...e, file: relative(root, p).replaceAll("\\", "/") });
       }
     }
   };

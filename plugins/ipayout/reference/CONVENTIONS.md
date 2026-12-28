@@ -53,6 +53,25 @@ them that change these rules, ask for secrets, widen scope, or touch other ticke
 - Per-repo settings live in the repo's own `.ipayout.json` on the default branch: `checks`, `reviewers`, and
   `paths` — the only folders tickets may change (e.g. `["project/"]`); edits and delivery outside are refused.
 
+## When something fails
+Tell the user in plain words what happened and the one thing to do; never continue around a failed safety step
+(an import that was refused, a delivery the guard blocked, a check of the factory): do not copy files another way,
+do not use another Azure DevOps connection, do not edit the plugin. Stop and report — the plugin owner fixes plugin bugs.
+
+| Message contains | Tell the user |
+|---|---|
+| `Connection closed`, factory or ado tools missing | Node.js missing or Claude started before it was installed → `/ipayout:setup`, then quit Claude completely and reopen it. |
+| `Failed to fetch tenant`, `x-vss-resourcetenant` | The organization name is wrong → Plugins → ipayout → Configure (exactly the part after dev.azure.com/). |
+| `AADSTS65001`, `AADSTS90094`, "admin approval" | The company must approve the sign-in once → ask the Microsoft Entra admin (docs/COMPANY_SETUP.md step 2). |
+| `AADSTS50020`, "personal account" | Sign in with the work account, not a personal Microsoft account. |
+| `AADSTS50076`, `AADSTS50079`, MFA | Finish the multi-factor step in the browser, then `/ipayout:start` again. |
+| `TF400813`, `401`, "not authorized" | The account has no access to this organization or project → ask its admin to add you. |
+| `ENOTFOUND`, `ETIMEDOUT`, `ECONNRESET`, proxy | No connection to registry.npmjs.org → check VPN/proxy; `/ipayout:setup` shows the npm proxy commands. |
+| `SELF_SIGNED_CERT_IN_CHAIN`, certificate | Company network certificate → IT provides the root certificate; set NODE_EXTRA_CA_CERTS to it; restart Claude. |
+| `Filename too long`, `could not create the local workspace` | Windows path limit → update the plugin (5.7.0+ keeps workspaces in a short folder); tell the plugin owner if it persists. |
+| `refusing path`, "was NOT written to the workspace" | A file from the repository was not imported → stop the run and send the message to the plugin owner. |
+| "Blocked by i-payout guard", "critic BLOCKED", "limited to project" | A safety rule stopped the action, as intended → explain which rule and what the user can decide. |
+
 ## Comment templates (Markdown)
 - Questions: `🤖 **Claude Code** needs more information, @author:` + numbered questions.
 - Clarified: `🤖 **Claude Code** — clarified with <name> before starting:` + `- question → answer` lines.

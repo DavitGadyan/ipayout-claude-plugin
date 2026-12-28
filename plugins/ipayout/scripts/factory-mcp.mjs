@@ -7,10 +7,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { loadSettings, publicSettings } from "./lib/settings.mjs";
+import { loadSettings, publicSettings, scratchRoot } from "./lib/settings.mjs";
 import { RunError, RunStore, TERMINAL } from "./lib/runs.mjs";
 import { validateContext } from "./lib/session.mjs";
-import { ticketUpdatedDuring } from "./lib/evidence.mjs";
+import { FILL, ticketUpdatedDuring } from "./lib/evidence.mjs";
+import { ADO_MCP_PACKAGE, ADO_MCP_VERSION, checkPrereqs, installAdoServer, readAdoStatus } from "./lib/prereqs.mjs";
 import { readLedgerDir, writeLedger } from "./lib/ledger.mjs";
 import * as G from "./lib/git.mjs";
 
@@ -71,8 +72,7 @@ function report(run) {
   return lines.join("\n");
 }
 
-/** What Claude sends per file: only the path — the plugin's hook puts in the exact reviewed content. */
-const FILL = "@ipayout:file";
+/** What Claude sends per file: only the path (content FILL) — the plugin's hook puts in the exact reviewed content. */
 function deliveryInstructions(run, files) {
   return {
     branch: run.plannedBranch, commitMessage: run.delivery.commitMessage,
@@ -83,21 +83,36 @@ function deliveryInstructions(run, files) {
 
 const TOOLS = {
   status: {
-    description: "Show this session's context (organization, project, user, repositories — chosen with /ipayout:start), the neutral team policy, prerequisites (Node, git for local diffs) and active runs. Read-only. Call this first.",
+    description: "Show this session's context (organization, project, user, repositories — chosen with /ipayout:start), the neutral team policy, prerequisites with a fix for each problem (Node.js, Git, npx, organization option), what the Azure DevOps MCP server last reported (adoServer) and active runs. Read-only. Call this first.",
     schema: {},
     run() {
-      const v = (cmd, args) => { const r = G.sh(cmd, args, { timeout: 15_000 }); return r.code === 0 ? (r.out.split("\n")[0] || "ok") : null; };
+      const checks = checkPrereqs({ org: settings.org });
       return {
+        ready: checks.every((c) => c.ok),
+        prerequisites: checks,
+        adoServer: readAdoStatus(settings.dataDir) || { state: "unknown", note: "the ado server has not reported yet in this or an earlier session" },
+        platform: process.platform,
         organization: settings.org || "not set — plugin option 'Azure DevOps organization'",
         approvalMode: settings.approvalMode === "auto"
           ? "auto — do not ask at plan or delivery; still stop on a critic block, failed checks, a blocked review or unclear requirements"
           : "ask — one question at plan approval and one at delivery",
         session: session || "none — run /ipayout:start",
         policy: publicSettings(settings).policy,
-        prerequisites: { node: process.version, git: v("git", ["--version"]) },
         workspaceRoot: settings.workspaceRoot,
+        runWorkspaces: scratchRoot(settings),
         activeRuns: store.list({ active: true }).map((r) => ({ id: r.id, workItemId: r.workItemId, project: `${r.org}/${r.project}`, state: r.state })),
       };
+    },
+  },
+
+  setup_install: {
+    description: `Download (once per computer) Microsoft's Azure DevOps MCP server package ${ADO_MCP_PACKAGE}@${ADO_MCP_VERSION} that the ado server runs, so it starts within Claude's time limit, and report the exact problem when it cannot (no internet, company proxy or certificate, blocked registry). Takes up to a few minutes the first time. Used by /ipayout:setup.`,
+    schema: {},
+    async run() {
+      const r = await installAdoServer();
+      return r.ok
+        ? { ...r, next: "Downloaded. If the ado tools were missing or failed earlier in this session, reconnect the ado server (type /mcp → plugin:ipayout:ado → Reconnect) or quit and reopen Claude; then run /ipayout:start." }
+        : r;
     },
   },
 
@@ -123,8 +138,10 @@ const TOOLS = {
       const root = settings.workspaceRoot;
       const dirs = [root];
       for (const d of existsSync(root) ? readdirSync(root, { withFileTypes: true }) : []) if (d.isDirectory() && existsSync(join(root, d.name, ".git"))) dirs.push(join(root, d.name));
-      const wt = join(root, ".ipayout", "worktrees");
-      if (existsSync(wt)) for (const d of readdirSync(wt)) dirs.push(join(wt, d));
+      const scratch = scratchRoot(settings);
+      for (const wt of new Set([join(root, ".ipayout", "worktrees"), join(scratch, "worktrees"), join(scratch, "w")])) {
+        if (existsSync(wt)) for (const d of readdirSync(wt)) dirs.push(join(wt, d));
+      }
       const byRun = new Map();
       for (const dir of dirs) for (const e of readLedgerDir(dir, LEDGER_DIR)) {
         const prev = byRun.get(e.runId);
@@ -394,6 +411,7 @@ const TOOLS = {
         const bad = list.filter((c) => c.status !== "A" && c.status !== "M");
         need(!bad.length, `the MCP can only create or update files; these need a human: ${bad.map((c) => `${c.status} ${c.path}`).join(", ")}`);
         const files = list.map((c) => {
+          need(G.isPlainFile(join(ws.worktree, c.path)), `only plain files can be delivered; ${c.path} is a link or special file — remove it, then run checks and review again`);
           const buf = readFileSync(join(ws.worktree, c.path));
           need(!G.isProbablyBinary(buf), `binary file cannot be delivered through the MCP: ${c.path}`);
           return { path: `/${c.path}`, action: c.status === "A" ? "create" : "update", content: buf.toString("utf8") };

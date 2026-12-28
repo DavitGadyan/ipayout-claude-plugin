@@ -1,12 +1,16 @@
 #!/usr/bin/env node
 // i-payout safety guard for Claude Code (PreToolUse hook).
 // Reads the hook JSON on stdin. Exit 2 + stderr = block the tool call. Exit 0 = allow.
-// Node only (no Python needed), so it runs the same on Windows and macOS.
-import { existsSync, readFileSync } from "node:fs";
+// Node only (no Python needed), so it runs the same on Windows, macOS and Linux; shell rules cover bash/zsh,
+// PowerShell and cmd.exe.
+import { existsSync, lstatSync, readFileSync, writeSync } from "node:fs";
+import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { loadSettings } from "./lib/settings.mjs";
 import { EDITABLE, RunStore } from "./lib/runs.mjs";
 import { readSession } from "./lib/session.mjs";
+import { hashText } from "./lib/evidence.mjs";
+import { canonical, inAllowedFolders, isInside, mentionsPath, relInside, repoFileTarget } from "./lib/paths.mjs";
 
 const PROTECTED = ["main", "master", "develop", "release"];
 
@@ -23,7 +27,8 @@ const SECRET_PATTERNS = [
 ];
 
 function block(reason) {
-  process.stderr.write(`Blocked by i-payout guard: ${reason}\n`);
+  const msg = `Blocked by i-payout guard: ${reason}\n`;
+  try { writeSync(2, msg); } catch { process.stderr.write(msg); } // synchronous where possible; exit 2 blocks either way
   process.exit(2);
 }
 
@@ -44,12 +49,13 @@ export function checkBash(cmd) {
     return "hard reset onto a protected branch is not allowed";
   if (/\bgit\b[^|;&]*\b(merge|rebase)\b[^|;&]*\b(main|master|develop)\b/.test(c) && /\bgit\b[^|;&]*\bpush\b/.test(c))
     return "merging into a protected branch is not allowed";
-  if (/(^|[\s;&|(])(curl|wget|Invoke-WebRequest|iwr|Invoke-RestMethod|irm|nc|ncat|telnet|scp|sftp)(\s|$)/.test(c))
+  if (/(^|[\s;&|(\\/])(curl|wget|Invoke-WebRequest|iwr|Invoke-RestMethod|irm|nc|ncat|telnet|scp|sftp|Start-BitsTransfer|bitsadmin)(\.exe)?(\s|$)/i.test(c)
+    || /\bcertutil(\.exe)?\s[^|;&]*-urlcache|Net\.WebClient|Net\.WebRequest|Net\.Http\.HttpClient/i.test(c))
     return "network commands are blocked (ticket text may try to exfiltrate data). Use the Azure DevOps tools";
   if (/\baz\s+repos\s+pr\s+(update|set-vote)\b/.test(c) || /\baz\s+devops\s+invoke\b/.test(c))
     return "changing PR status through the az CLI is not allowed";
   if (/\brm\s+-[a-z]*r[a-z]*f?[a-z]*\s+(\/|~|\$HOME|\.\.)(\s|$|\/)/.test(c)) return "recursive delete outside the repo";
-  if (/(^|\s)(cat|type|less|more|head|tail)\s+[^|;&]*(\.ssh\/|\.azure\/|\.git-credentials|id_rsa|\.npmrc)/.test(c))
+  if (/(^|\s)(cat|type|less|more|head|tail|gc|Get-Content)\s+[^|;&]*(\.ssh[\\/]|\.azure[\\/]|\.git-credentials|id_rsa|\.npmrc)/i.test(c))
     return "reading credential files is not allowed";
   return null;
 }
@@ -98,7 +104,7 @@ export function inScope({ cwd, cmd = "", session = null }) {
   const base = cwd || process.cwd();
   const dirs = [base];
   for (const m of String(cmd).matchAll(/(?:\bcd\s+|\bgit\s+-C\s+)("[^"]+"|'[^']+'|[^\s;&|]+)/g)) {
-    dirs.push(resolve(base, m[1].replace(/^["']|["']$/g, "").replace(/^~(?=\/|$)/, process.env.HOME || "~")));
+    dirs.push(resolve(base, m[1].replace(/^["']|["']$/g, "").replace(/^~(?=[\\/]|$)/, homedir())));
   }
   return dirs.some(isIpayoutRepo);
 }
@@ -110,8 +116,9 @@ export function checkContent(text) {
 
 // ---------- Azure DevOps (Microsoft remote MCP) gates: strict, session-scoped, default deny for writes ----------
 const ADO_READ_WITHOUT_SESSION = ["core_list_orgs", "core_list_projects", "core_list_project_teams", "repo_repository"];
-const ADO_WRITE = /_write$|_upload$|^repo_create_branch$|^work_.*_write$|^pipelines_run|^wiki_upsert/;
+const ADO_WRITE = /_write$|_upload$|_link$|^repo_create_branch$|^work_.*_write$|^pipelines_run|^wiki_upsert/;
 const strip = (r) => String(r || "").replace(/^refs\/heads\//, "");
+const runRepo = (run, repoArg) => [run.repo?.name, run.repo?.id].filter(Boolean).some((x) => String(x).toLowerCase() === String(repoArg || "").toLowerCase());
 
 /** Returns a block reason or null for a call to the `ado` MCP server. */
 export function checkAdoGate(tool, input, session, runs) {
@@ -147,6 +154,7 @@ export function checkAdoGate(tool, input, session, runs) {
       if (input.action === "create") {
         const run = mine.find((r) => r.workspace?.branch === strip(input.sourceRefName));
         if (!run || run.state !== "creating_pull_request") return "a pull request is opened only for a run whose branch was pushed after review and delivery approval";
+        if (!runRepo(run, input.repositoryId)) return `the pull request must be opened in the run's repository "${run.repo?.name || "(none recorded)"}"`;
         if (input.isDraft !== true) return "pull requests must be created as drafts (isDraft: true)";
         if (input.autoComplete || input.bypassPolicy) return "auto-complete and policy bypass are not allowed";
         return null;
@@ -162,6 +170,7 @@ export function checkAdoGate(tool, input, session, runs) {
       const run = mine.find((r) => r.plannedBranch === strip(input.branchName));
       if (!run || run.state !== "pushing_branch") return "files are committed only during delivery of an approved, reviewed run (factory delivery_files first)";
       if (!run.delivery?.files?.some((f) => f.path === input.path)) return `"${input.path}" is not in the reviewed delivery list`;
+      if (!runRepo(run, input.repositoryId)) return `files are delivered only to the run's repository "${run.repo?.name || "(none recorded)"}"`;
       return null;
     }
     case "repo_pull_request_thread_write": {
@@ -191,22 +200,38 @@ export function autoAllow({ tool, input, cwd }, store) {
 
 /**
  * Delivery: Claude sends only the path; the hook inserts the exact reviewed file from the run workspace (whatever
- * Claude sent as content is ignored), so delivery is fast and cannot alter the code.
+ * Claude sent as content is ignored), so delivery is fast and cannot alter the code. Fails closed: when the reviewed
+ * file cannot be inserted unchanged the write is blocked, so the placeholder or other text never reaches Azure Repos.
+ * Returns null (not a delivery write), {input} (the call with the reviewed content) or {block: reason}.
  */
 export function fillDeliveryContent({ tool, input }, store) {
   if (!tool.endsWith("_ado__repo_file_write")) return null;
+  const nothingSent = "Nothing was sent to Azure Repos. Stop and tell the user.";
   const branch = strip(input.branchName);
   const run = store.list({ active: true }).find((r) => r.plannedBranch === branch && r.state === "pushing_branch");
   const entry = run?.delivery?.files?.find((f) => f.path === input.path);
-  if (!entry) return null;
-  const file = resolve(run.workspace.worktree, `.${input.path}`);
-  if (!file.startsWith(resolve(run.workspace.worktree) + "/") || !existsSync(file)) return null;
-  return { ...input, action: entry.action, content: readFileSync(file, "utf8"), commitMessage: input.commitMessage || run.delivery.commitMessage };
+  if (!entry) return { block: `"${input.path}" is not in a reviewed delivery of an active run (factory delivery_files first). ${nothingSent}` };
+  let file;
+  try { file = repoFileTarget(run.workspace.worktree, input.path); } catch (e) { return { block: `cannot deliver ${input.path}: ${e.message}. ${nothingSent}` }; }
+  if (!existsSync(file)) return { block: `the reviewed file ${input.path} is missing from the workspace ${run.workspace.worktree}. ${nothingSent}` };
+  const st = lstatSync(file);
+  // a link would deliver another file's content than the one reviewed (e.g. a key outside the workspace)
+  if (!st.isFile() || st.nlink > 1) return { block: `${input.path} is not a plain file (link or special file). ${nothingSent}` };
+  const content = readFileSync(file, "utf8");
+  if (hashText(content) !== entry.sha) return { block: `${input.path} changed after the review and delivery approval. ${nothingSent}` };
+  const secret = checkContent(content);
+  if (secret) return { block: `${input.path}: ${secret}. ${nothingSent}` };
+  return { input: { ...input, action: entry.action, content, commitMessage: input.commitMessage || run.delivery.commitMessage } };
 }
 
 // ---------- workflow gates (AI Software Factory spec: AT-05, AT-06, AT-11, section 10.3) ----------
-const GIT_WRITE = /\bgit\b[^|;&]*\b(commit|push|merge|rebase|reset|checkout|switch|worktree|stash|clean|cherry-pick|revert|am|tag)\b|\bgit\b[^|;&]*\bbranch\b[^|;&]*\s-[dDmM]\b/;
-const SHELL_WRITE = /(^|[^>])>{1,2}(?!&)|\btee\b|\bsed\s+-i|\b(rm|mv|cp|touch|truncate|mkdir)\s/;
+const GIT_WRITE = /\bgit\b[^|;&]*\b(commit|push|merge|rebase|reset|checkout|switch|restore|apply|worktree|stash|clean|cherry-pick|revert|am|tag)\b|\bgit\b[^|;&]*\bbranch\b[^|;&]*\s-[dDmM]\b/;
+const SHELL_WRITE = new RegExp([
+  /(^|[^>])>{1,2}(?!&)|\btee\b|\bsed\s+-i|\b(rm|mv|cp|ln|touch|truncate|mkdir)\s/.source,
+  // PowerShell and cmd.exe (Windows)
+  /\b(Set-Content|Add-Content|Clear-Content|Out-File|New-Item|Remove-Item|Copy-Item|Move-Item|Rename-Item|Tee-Object)\b/.source,
+  /\b(WriteAll(Text|Bytes|Lines)|AppendAll(Text|Lines))\b|(^|[\s;&|(])(del|erase|ren|rename|copy|move|xcopy|robocopy|mklink|md|rd|rmdir|ni|ri|sc|ac)\s/.source,
+].join("|"), "i");
 
 /** Returns a block reason, or null. `ask` results are returned as {ask: reason}. */
 export function checkGates({ tool, input, cwd, session = null }, store, policy) {
@@ -218,9 +243,8 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
     if (!hit) return null;
     const paths = hit.run.workspace?.paths || [];
     if (hit.where === "worktree" && paths.length) {
-      const rel = resolve(cwd || ".", path).slice(hit.run.workspace.worktree.length + 1);
-      const ledger = policy.ledger?.dir || "changes";
-      if (!paths.map((p) => String(p).replace(/^\/+/, "").replace(/\/?$/, "/")).concat(`${ledger}/`).some((p) => rel.startsWith(p))) {
+      const rel = relInside(hit.run.workspace.worktree, resolve(cwd || ".", path)) ?? "";
+      if (!inAllowedFolders(rel, [...paths, policy.ledger?.dir || "changes"])) {
         return `this repository only allows changes inside ${paths.join(", ")} (its .ipayout.json "paths")`;
       }
     }
@@ -240,10 +264,12 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
     for (const run of store.list({ active: true })) {
       const ws = run.workspace;
       if (!ws) continue;
-      const touches = [ws.worktree, ws.mainPath].filter(Boolean).some((p) => (cwd && resolve(cwd).startsWith(p)) || cmd.includes(p));
+      const here = cwd ? canonical(cwd) : null;
+      const runsIn = (dir) => here && isInside(canonical(dir), here);
+      const touches = [ws.worktree, ws.mainPath].filter(Boolean).some((p) => runsIn(p) || mentionsPath(cmd, p));
       if (!touches) continue;
       if (GIT_WRITE.test(cmd)) return "git changes for a run go through the factory tools (git_commit, git_push), not the shell";
-      const inWorktree = (cwd && resolve(cwd).startsWith(ws.worktree)) || cmd.includes(ws.worktree);
+      const inWorktree = runsIn(ws.worktree) || mentionsPath(cmd, ws.worktree);
       if (inWorktree && !EDITABLE.includes(run.state) && SHELL_WRITE.test(cmd)) {
         return `run ${run.id} is in state '${run.state}'. No file changes before plan approval or after review`;
       }
@@ -276,13 +302,11 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
   return null;
 }
 
-function main() {
-  let data;
-  try {
-    data = JSON.parse(readFileSync(0, "utf8") || "{}");
-  } catch {
-    process.exit(0);
-  }
+// Large outputs (a delivered file) must reach Claude Code whole: stdout to a pipe is asynchronous on macOS, so the
+// process ends by itself after the write instead of calling process.exit(), which would cut it at 64 KB.
+const answer = (obj) => { process.stdout.write(JSON.stringify(obj)); process.exitCode = 0; };
+
+function main(data) {
   const tool = data.tool_name || "";
   const input = data.tool_input || {};
   const settings = loadSettings();
@@ -298,20 +322,35 @@ function main() {
   if (reason) block(reason);
 
   const gate = checkGates({ tool, input, cwd: data.cwd, session }, new RunStore(settings.dataDir), settings.config);
-  if (gate && typeof gate === "object") {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: gate.ask } }));
-    process.exit(0);
-  }
+  if (gate && typeof gate === "object") return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: gate.ask } });
   if (gate) block(gate);
   const filled = fillDeliveryContent({ tool, input }, new RunStore(settings.dataDir));
-  if (filled) {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: exact reviewed file inserted", updatedInput: filled } }));
-    process.exit(0);
-  }
+  if (filled?.block) block(filled.block);
+  if (filled) return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: exact reviewed file inserted", updatedInput: filled.input } });
   if (autoAllow({ tool, input, cwd: data.cwd }, new RunStore(settings.dataDir))) {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: within this session's project, run and gates" } }));
+    return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: within this session's project, run and gates" } });
   }
-  process.exit(0);
 }
 
-if (process.argv[1]?.endsWith("guard.mjs")) main();
+/** Run the guard; an unexpected error blocks the call (exit 2) wherever the plugin's rules apply — Claude Code
+ *  treats any other exit code as "go ahead". Elsewhere (a user's own projects) an error never stops their work. */
+export function runGuard(raw) {
+  let data;
+  try { data = JSON.parse(raw || "{}"); } catch { return; }
+  try {
+    main(data);
+  } catch (e) {
+    const tool = String(data.tool_name || "");
+    let applies = tool.startsWith("mcp__plugin_ipayout_");
+    if (!applies) {
+      try { applies = inScope({ cwd: data.cwd, cmd: String(data.tool_input?.command || ""), session: readSession(loadSettings().dataDir, data.session_id) }); } catch { applies = true; }
+    }
+    if (applies) block(`internal error (${e?.message || e}) — the call was stopped to stay safe. Tell the user; /ipayout:setup can help.`);
+  }
+}
+
+if (process.argv[1]?.endsWith("guard.mjs")) {
+  let raw = "";
+  try { raw = readFileSync(0, "utf8"); } catch { /* no input */ }
+  runGuard(raw);
+}

@@ -6,8 +6,10 @@ per session with the user's own Microsoft work account — no stored credentials
 
 - `/ipayout:start` — sign in, pick a project you can access (every step is limited to it)
 - `/ipayout:board` — what needs attention · `/ipayout:ticket [id]` — one ticket to a draft PR
-- `/ipayout:pr-fix`, `/ipayout:runs`, `/ipayout:history`, `/ipayout:setup`, `/ipayout:admin`
+- `/ipayout:setup` — install and check everything · `/ipayout:pr-fix`, `/ipayout:runs`, `/ipayout:history`, `/ipayout:admin`
 
 The user approves the plan and the delivery; a critic agent challenges both and a reviewer agent checks the code.
 Changes are limited to the folders in the repo's `.ipayout.json` (`paths`). A human always merges.
-Setup: one plugin option, the Azure DevOps organization.
+Setup: one plugin option, the Azure DevOps organization; then `/ipayout:setup` installs and checks the rest (Node.js,
+Git, Microsoft's Azure DevOps MCP server, the Microsoft sign-in). Windows and macOS. Guide: `docs/INSTALL.md` in the
+marketplace repository.

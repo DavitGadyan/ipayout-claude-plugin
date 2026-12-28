@@ -20,18 +20,23 @@ DevOps: nothing about an organization, project, user or credential is built in.
 
 Process map: open [docs/ipayout-phase1-architecture.html](docs/ipayout-phase1-architecture.html) in a browser.
 
-## Install on Claude Desktop (each user, ~5 minutes)
-1. Have **Node.js LTS** (nodejs.org) and **Git** (git-scm.com) installed — most developer laptops already do.
-   Restart Claude Desktop after installing them.
-2. Claude Desktop → **Code** tab → **Select folder** → a work folder (e.g. `Documents/ai-work`).
-3. Click **+** → **Plugins** → **Add marketplace** → enter **`DavitGadyan/ipayout-claude-plugin`** →
-   **Browse plugins** → **ipayout** → **Install**.
-   (Typing works too: `/plugin marketplace add DavitGadyan/ipayout-claude-plugin`, then `/plugin install ipayout@ipayout-tools`.)
-4. Claude asks for **Azure DevOps organization** — enter your company's organization (the part after `dev.azure.com/`).
-5. Start a new session → **`/ipayout:start`** → sign in with your work account → pick your project →
+## Install (each user, ~10 minutes — Windows, macOS or Linux)
+Works in the Claude desktop app (Windows, macOS), Claude Code in a terminal and VS Code (all three systems).
+1. Install **Node.js 20+** and **Git** (or let `/ipayout:setup` do it) — Windows:
+   `winget install --id OpenJS.NodeJS.LTS --exact --source winget` and `winget install --id Git.Git --exact --source winget`;
+   macOS: `brew install node git`; Linux: your package manager (see the guide). Then **restart Claude completely**.
+2. Desktop app: **Code** tab → **+** → **Plugins** → **Add marketplace** → **`DavitGadyan/ipayout-claude-plugin`**
+   → install **ipayout**. Terminal/VS Code: `/plugin marketplace add DavitGadyan/ipayout-claude-plugin`, then
+   `/plugin install ipayout@ipayout-tools`. Enter your **Azure DevOps organization** (the part after
+   `dev.azure.com/`) and restart Claude.
+3. **`/ipayout:setup`** — checks and fixes everything (Node.js, Git, Microsoft's Azure DevOps MCP server, the
+   organization, your Microsoft sign-in) and ends with **Ready** or the one thing to do next.
+4. Every session: **`/ipayout:start`** → sign in with your work account → pick your project →
    **`/ipayout:board`**, then **`/ipayout:ticket`** (or just say *"implement the next ticket"*).
 
-Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
+Step-by-step guide with troubleshooting: **[docs/INSTALL.md](docs/INSTALL.md)** — or download
+**[docs/ipayout-guide.html](docs/ipayout-guide.html)** and open it in a browser (table of contents, Windows / macOS /
+Linux tabs, copy buttons, printable).
 
 ## For the company admin (once)
 - The Azure DevOps organization must be connected to Microsoft Entra ID (company orgs normally are).
@@ -51,7 +56,7 @@ Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
 | `/ipayout:ticket [id]` | One ticket → approved plan → tested, reviewed draft PR |
 | `/ipayout:pr-fix <repo> <pr>` | Act on PR review comments |
 | `/ipayout:runs` · `/ipayout:history` | Run audit trail, resume/cancel · every request by requester |
-| `/ipayout:setup` · `/ipayout:admin` | Readiness check · company setup checklist |
+| `/ipayout:setup` · `/ipayout:admin` | Install and check everything · company setup checklist |
 
 ## Good to know
 - Changes are delivered by creating or updating **text files**; deleting, renaming or binary files are left to a person.
@@ -59,4 +64,4 @@ Details and troubleshooting: [docs/INSTALL.md](docs/INSTALL.md).
   *auto* = no stops, except when the critic blocks, checks fail, the review isn't approved or the ticket is unclear
   (reviewer = the ticket's author). In *ask* mode Claude also asks **who should review**, with people from Azure DevOps.
 - Claude never publishes, approves or merges a PR.
-- Tests: `node --test plugins/ipayout/tests/*.test.mjs`
+- Tests: `node --test plugins/ipayout/tests/*.test.mjs` (CI runs them on Windows, macOS and Linux).

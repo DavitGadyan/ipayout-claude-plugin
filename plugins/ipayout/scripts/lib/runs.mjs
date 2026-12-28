@@ -1,7 +1,19 @@
 // Run store: one JSON checkpoint per run + an append-only audit log (JSONL).
 // Implements the workflow state machine of the AI Software Factory spec (section 8).
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
+import { canonical, isInside } from "./paths.mjs";
+
+// Windows: antivirus or the search indexer can hold a file for a moment, so replacing it fails with EPERM/EBUSY.
+const RETRY = new Set(["EPERM", "EBUSY", "EACCES"]);
+function renameWithRetry(from, to) {
+  for (let i = 0; ; i++) {
+    try { return renameSync(from, to); } catch (e) {
+      if (!RETRY.has(e.code) || i >= 8) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (i + 1));
+    }
+  }
+}
 
 export const STATES = [
   "discovering_work_items", "awaiting_ticket_selection", "analyzing_requirements", "discovering_repository",
@@ -56,8 +68,9 @@ export class RunStore {
   save(run) {
     run.updated = new Date().toISOString();
     const f = this.file(run.id);
-    writeFileSync(`${f}.tmp`, JSON.stringify(run, null, 2));
-    renameSync(`${f}.tmp`, f); // atomic checkpoint
+    const tmp = `${f}.${process.pid}.tmp`; // hooks and the factory are separate processes
+    writeFileSync(tmp, JSON.stringify(run, null, 2));
+    renameWithRetry(tmp, f); // atomic checkpoint
     return run;
   }
 
@@ -114,17 +127,14 @@ export class RunStore {
     return this.save(run);
   }
 
-  /** Find the active run whose worktree (or main checkout) contains `path`. */
+  /** Find the active run whose worktree (or main checkout) contains `path` — compared as real paths, so letter
+   *  case, slash style, symlinks and Windows short names (C:\\Users\\DAVIDG~1) all match. */
   findByPath(path) {
-    const p = resolve(path);
-    for (const r of this.list({ active: true })) {
-      const wt = r.workspace?.worktree;
-      if (wt && (p === wt || p.startsWith(wt + sep))) return { run: r, where: "worktree" };
-    }
-    for (const r of this.list({ active: true })) {
-      const main = r.workspace?.mainPath;
-      if (main && (p === main || p.startsWith(main + sep))) return { run: r, where: "main" };
-    }
+    const p = canonical(resolve(path));
+    const runs = this.list({ active: true });
+    const within = (dir) => dir && isInside(canonical(dir), p);
+    for (const r of runs) if (within(r.workspace?.worktree)) return { run: r, where: "worktree" };
+    for (const r of runs) if (within(r.workspace?.mainPath)) return { run: r, where: "main" };
     return null;
   }
 }
