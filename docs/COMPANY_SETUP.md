@@ -68,6 +68,12 @@ Columns → **+ Add column** "In Progress", mapped to the in-progress state (for
 *Development*) → **+ Add column** "In Review", mapped to the review state → order Open → In Progress → In Review →
 Done → Save. `/ipayout:admin` checks this and gives the clicks.
 
+**Ticket template (recommended).** Tickets written in the browser should have the same format as the ones
+`/ipayout:new` writes — Goal, What should change, scope, notes, acceptance criteria (a Bug: steps to reproduce,
+expected, actual), tag `repo:<name>`. Project settings → Team configuration → **Templates** → the work item type →
+**New template** → Description (a Bug: Repro Steps) with the section headings, Acceptance Criteria, Tags → Save.
+Text to paste: `plugins/ipayout/templates/ticket-template.md`. Well-formed tickets need fewer questions to the author.
+
 ## 6. Payout (sensitive) code
 In the repository's `.ipayout.json`:
 ```json

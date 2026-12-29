@@ -31,26 +31,27 @@ Report only what tools returned.
    list), state unchanged — and `wit_work_item_comment_write` "🤖 **Claude Code** started this ticket for <name>
    (run <runId>)". Then `wit_work_item` get again: assigned to someone else now (a parallel claim) → tell the user,
    `factory` `run_cancel`, stop.
-2. **Research and clarify** → `run_update to: discovering_repository`. Launch **ipayout:clarifier** (runId): it
-   reads the original ticket, finds the repository and the code sections it is about, lists the open questions
-   (≤ 4) and researches the most reasonable answer to each, with confidence and evidence (code, ticket, comments,
-   earlier tickets and PRs). Record its JSON with `factory` `research_record` — the plugin keeps "recommended" only
-   for answers that are clear (high confidence + evidence). Show one line per question: proposed answer · confidence ·
-   evidence. Then **one AskUserQuestion** (the tool's `next` says how):
-   - the repository question first, unless the `repo:` tag or a single session repository settles it (also in auto
-     mode — a wrong repo is costly): the clarifier's repository first with "(Recommended)" and its reason, the others
-     with theirs; only session repositories;
-   - one question per open question: the researched answer (description = its evidence), its alternatives, and
-     **always "Ask the ticket author"**. "(Recommended)" is on the researched answer when it is clear, otherwise on
-     "Ask the ticket author". Auto mode: clear answers are accepted without asking and listed in the plan.
-   No open questions and the repository settled → no dialog; say "The ticket is clear" in one line.
-   Accepted answers → plan `clarifications` `{question, answer, by}` ("research, accepted by <user>" or "<user>")
-   and the Clarified comment (`ado` `wit_work_item_comment_write`). Any "Ask the ticket author" → CONVENTIONS
-   **Questions to the ticket author**: one comment starting `@<creator's email>` (a real @mention — Azure DevOps
-   emails them) with those questions and the researched answers as proposals, tag `needs-info`, `run_update repo`
-   (if chosen) then `to: blocked`, stop. The hook says whether the email went out; if not, ask whom to ask instead.
+2. **Research and clarify — ask only what is critical** → `run_update to: discovering_repository`. Launch
+   **ipayout:clarifier** (runId): it reads the original ticket, finds the repository and the code sections it is
+   about, and answers the open questions itself — from evidence (code, ticket, comments, earlier tickets and PRs) or,
+   for minor points, by a reasonable decision. Record its JSON with `factory` `research_record`; the plugin decides per
+   question: **✔ answered** (high confidence + evidence), **◐ assumed** (not critical — Claude's answer is used and
+   listed in the plan approval prompt) or **? asked** (critical — money, security, compliance, data, the wrong
+   repository or an unclear purpose — and not clear; at most 3). Show its `show` lines (one per question); when the
+   ticket lacks parts of the **Ticket format** (`format`), say so in one line. Then:
+   - **nothing to ask** (the usual case) → no dialog; continue to the plan;
+   - otherwise **one AskUserQuestion** (the tool's `next` says how), also in auto mode, with ONLY the asked questions
+     — plus the repository question when neither the `repo:` tag, a single session repository nor the research
+     (high confidence) settles it. Per question: the researched answer (description = its evidence), its
+     alternatives, and **always "Ask the ticket author"** ("(Recommended)" on it). Never ask about ✔ or ◐ items —
+     the user changes an assumption by Deny at plan approval.
+   Answers the user chose → plan `clarifications` `{question, answer, by: "<user>"}` and the Clarified comment (`ado`
+   `wit_work_item_comment_write`). Any "Ask the ticket author" → CONVENTIONS **Questions to the ticket author**: one
+   comment starting `@<creator's email>` (a real @mention — Azure DevOps emails them) with only those questions and
+   the researched answers as proposals, tag `needs-info`, `run_update repo` (if chosen) then `to: blocked`, stop. The
+   hook says whether the email went out; if not, ask whom to ask instead.
 3. **Repository** → `run_update repo:{name} to: planning` — the one from the `repo:` tag, the single session
-   repository, or the user's choice in step 2 (never a guess from memory). Add the `repo:<name>` tag (keep other tags). Read its `CLAUDE.md`, `README.md`,
+   repository, the research's repository (high confidence) or the user's choice in step 2 (never a guess from memory). Add the `repo:<name>` tag (keep other tags). Read its `CLAUDE.md`, `README.md`,
    `.ipayout.json` and the relevant code with `ado` `repo_file` (read-only). Empty repo (no default branch) → stop: "ask a project admin to initialize it
    (Repos → Initialize, with a README) and add .ipayout.json and CLAUDE.md (templates: /ipayout:admin)".
 4. **Plan** — **Overlap check first:** `ado` `repo_pull_request` list (repositoryId, status Active, top 20) → for

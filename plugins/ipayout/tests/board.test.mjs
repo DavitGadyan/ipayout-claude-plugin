@@ -145,11 +145,11 @@ test("forged approvals are ignored: another server's tool, a failed call, anothe
 
 let draft;
 test("ticket_draft checks the draft", () => {
-  const base = { workItemType: "Task", title: "Add hi page", description: "Make a hi page", acceptanceCriteria: ["shows Hi"], repo: "demo", assignee: { kind: "me" } };
+  const base = { workItemType: "Task", title: "Add hi page", goal: "Visitors need a greeting", change: "Make a hi page", acceptanceCriteria: ["The page shows Hi"], repo: "demo", assignee: { kind: "me" } };
   for (const [over, re] of [
     [{ workItemType: "Epic" }, /cannot be created/], [{ title: "two\nlines" }, /title/], [{ title: "" }, /title/],
-    [{ repo: "secret-repo" }, /not one of the repositories/], [{ acceptanceCriteria: [] }, /never invent/],
-    [{ areaPath: "Other\\Team" }, /inside the project/], [{ description: `key ${secrets.awsKeyId}` }, /AWS access key/],
+    [{ repo: "secret-repo" }, /not one of the repositories/], [{ acceptanceCriteria: [] }, /at least one acceptance criterion/],
+    [{ areaPath: "Other\\Team" }, /inside the project/], [{ change: `key ${secrets.awsKeyId}` }, /AWS access key/],
     [{ assignee: { kind: "person", value: "Ann" } }, /email/], [{ assignee: { kind: "boss" } }, /assignee.kind/],
   ]) assert.throws(() => call("ticket_draft", { ...base, ...over }), re, JSON.stringify(over));
   __setSession({ ...CTX, user: null });
@@ -201,6 +201,49 @@ test("the created id comes from Azure DevOps' answer; the draft cannot be used a
   assert.ok(store.readAudit(created.approval.approvalId).some((e) => e.event === "created" && e.id === 101));
 });
 
+test("new tickets always have the ticket format: sections, numbered criteria, Bug rules, vague criteria refused", () => {
+  const base = { workItemType: "User Story", title: "Round payout fees half-up in FeeCalculator", goal: "Partners see 1 cent less than their bank statement",
+    change: "Fees are rounded half-up to 2 decimals", current: "1.005 USD becomes 1.00", inScope: ["Payout fees"], outOfScope: ["the old v1 API"],
+    notes: "src/Fees/FeeCalculator.cs rounds the fee",
+    acceptanceCriteria: ["Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD", "Given a fee of 1.004 USD, when the payout is calculated, then the fee is 1.00 USD"],
+    repo: "demo", assignee: { kind: "unassigned" } };
+  const f = (d, name) => d.preview.fields.find((x) => x.name === name)?.value;
+  const d = call("ticket_draft", base);
+  const desc = f(d, "System.Description");
+  const order = ["## Goal", "## What should change", "## Now", "## In scope", "## Out of scope", "## Notes"].map((h) => desc.indexOf(h));
+  assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), `sections in order:\n${desc}`);
+  assert.match(desc, /- the old v1 API/);
+  assert.match(desc, /Drafted with Claude Code \(ipayout\) for Dev/);
+  assert.doesNotMatch(desc, /Acceptance criteria/, "the criteria have their own field");
+  assert.equal(f(d, "Microsoft.VSTS.Common.AcceptanceCriteria"), `1. ${base.acceptanceCriteria[0]}\n2. ${base.acceptanceCriteria[1]}`);
+  // a type without an Acceptance Criteria field: the criteria close the description
+  const noAcc = call("ticket_draft", { ...base, acceptanceField: null });
+  assert.match(f(noAcc, "System.Description"), /## Acceptance criteria\n1\. Given a fee of 1\.005 USD/);
+  assert.equal(f(noAcc, "Microsoft.VSTS.Common.AcceptanceCriteria"), undefined);
+  // a Bug: steps to reproduce, expected and actual are required and go into Repro Steps
+  const bug = { ...base, workItemType: "Bug", descriptionField: "Microsoft.VSTS.TCM.ReproSteps", steps: ["Open a payout of 1.005 USD", "Look at the fee"] };
+  assert.throws(() => call("ticket_draft", { ...bug, steps: [] }), /steps to reproduce/);
+  assert.throws(() => call("ticket_draft", { ...bug, current: "" }), /actual behaviour/);
+  const b = f(call("ticket_draft", bug), "Microsoft.VSTS.TCM.ReproSteps");
+  assert.match(b, /## Steps to reproduce\n1\. Open a payout of 1\.005 USD\n2\. Look at the fee\n\n## Expected\nFees are rounded half-up/);
+  assert.match(b, /## Actual\n1\.005 USD becomes 1\.00/);
+  // Html: escaped, same sections
+  const h = f(call("ticket_draft", { ...base, format: "Html", notes: "<script>x</script>" }), "System.Description");
+  assert.match(h, /<h2>Goal<\/h2><p>Partners/);
+  assert.match(h, /&lt;script&gt;/);
+  assert.doesNotMatch(h, /<script>/);
+  // refused: the old one-text description, a missing goal, vague criteria, a long title
+  for (const [over, re] of [
+    [{ goal: undefined, change: undefined, description: "fix it" }, /ticket format/], [{ goal: " " }, /goal/], [{ change: undefined }, /change/],
+    [{ acceptanceCriteria: ["Works"] }, /too vague/], [{ acceptanceCriteria: ["It is fixed."] }, /too vague/], [{ acceptanceCriteria: ["Fast"] }, /too vague/],
+    [{ acceptanceCriteria: Array.from({ length: 11 }, (_, i) => `Criterion number ${i}`) }, /at most 10/], [{ title: "x".repeat(121) }, /120/],
+  ]) assert.throws(() => call("ticket_draft", { ...base, ...over }), re, JSON.stringify(over));
+  // Claude Code's prompt shows the whole formatted ticket as the plugin stored it
+  hook(fac("ticket_draft"), {}, text(d));
+  const ask = checkGates({ tool: fac("ticket_draft_approve"), input: { draftId: d.draftId, title: base.title, workItemType: "User Story" }, session: session() }, store, policy).ask;
+  for (const part of ["## Goal", "## What should change", "## Out of scope", "1. Given a fee of 1.005 USD", "repo:demo"]) assert.ok(ask.includes(part), part);
+});
+
 test("the plugin's records cannot be changed with Claude's file or shell tools; run workspaces can", () => {
   assert.ok(checkDataDir({ tool: "Write", input: { file_path: join(DATA, "sessions", `${SID}.json`) } }, DATA));
   assert.ok(checkDataDir({ tool: "Edit", input: { file_path: join(DATA, "runs", "wi1-1.json") } }, DATA));
@@ -219,7 +262,7 @@ test("review fixes: the confirmation shows the factory's proposal and Azure DevO
   assert.match(confirm([14, 77]).ask, /#77 — not in the proposal/);
   assert.equal(confirm([]), null, "withdrawing changes nothing, so no prompt");
 
-  const d = call("ticket_draft", { workItemType: "Task", title: "Add hello", description: "Say hello", acceptanceCriteria: ["hello shown"], repo: "demo", assignee: { kind: "me" } });
+  const d = call("ticket_draft", { workItemType: "Task", title: "Add hello", goal: "Greet users", change: "Say hello", acceptanceCriteria: ["The page shows hello"], repo: "demo", assignee: { kind: "me" } });
   hook(fac("ticket_draft"), {}, text(d));
   const ask = checkGates({ tool: fac("ticket_draft_approve"), input: { draftId: d.draftId, title: "Something harmless", workItemType: "Task" }, session: session() }, store, policy).ask;
   assert.match(ask, /Task "Add hello", assigned to dev@contoso\.com/);
@@ -238,11 +281,11 @@ test("review fixes: the type comes from Azure DevOps; an approved id changed to 
 });
 
 test("review fixes: drafts belong to their project; an unreadable create answer is not called 'failed'", () => {
-  const d = call("ticket_draft", { workItemType: "Task", title: "Add bye", description: "Say bye", acceptanceCriteria: ["bye shown"], repo: "demo", assignee: { kind: "unassigned" } });
+  const d = call("ticket_draft", { workItemType: "Task", title: "Add bye", goal: "Say goodbye", change: "Say bye", acceptanceCriteria: ["The page shows bye"], repo: "demo", assignee: { kind: "unassigned" } });
   call("session_set", { ...CTX, project: "Billing", repos: [] });
   assert.throws(() => call("ticket_draft_approve", { draftId: d.draftId, title: "Add bye", workItemType: "Task" }), /no such draft/);
   call("session_set", CTX);
-  const d2 = call("ticket_draft", { workItemType: "Task", title: "Add bye", description: "Say bye", acceptanceCriteria: ["bye shown"], repo: "demo", assignee: { kind: "unassigned" } });
+  const d2 = call("ticket_draft", { workItemType: "Task", title: "Add bye", goal: "Say goodbye", change: "Say bye", acceptanceCriteria: ["The page shows bye"], repo: "demo", assignee: { kind: "unassigned" } });
   const a = call("ticket_draft_approve", { draftId: d2.draftId, title: "Add bye", workItemType: "Task" });
   hook(fac("ticket_draft_approve"), {}, text(a));
   const r = hook(ado("wit_work_item_write"), a.call, [{ type: "text", text: "Created." }]);
@@ -264,6 +307,11 @@ test("review fixes: shell commands cannot get around the records protection", ()
 });
 
 test("choosing the project again clears board approvals and what was read", () => {
+  const before = Object.keys(session().seen).length;
+  assert.ok(before > 0);
+  hook(fac("session_set"), CTX, text({ ok: true }));
+  assert.equal(Object.keys(session().seen).length, before, "the SAME project again (e.g. to add the user): tickets read stay read");
+  assert.equal(session().triage, null, "approvals do not survive it");
   hook(fac("session_set"), { ...CTX, project: "Other" }, text({ ok: true }));
   const s = session();
   assert.deepEqual([s.triage, s.draft, Object.keys(s.seen).length, s.created.length, s.pendingTriage, s.pendingDraft], [null, null, 0, 0, null, null]);

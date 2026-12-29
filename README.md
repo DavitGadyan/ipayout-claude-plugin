@@ -13,9 +13,13 @@ DevOps: nothing about an organization, project, user or credential is built in.
   server as *you*. No tokens, no PATs, no git credentials, no app registration; the sign-in ends with the session.
 - **Strict access.** You pick a project you can access; every step is limited to it, your repositories, the folders
   the repo allows and the ticket you approved. Create, delete, vote and merge are blocked by code.
-- **Researched before you are asked.** A **clarifier** agent reads the ticket, finds the repository and the code it
-  is about, and proposes an evidence-backed answer to every open question. Clear answers are recommended; unclear
-  ones recommend asking the ticket author (an @mention — Azure DevOps emails them). That option is always there.
+- **Few questions.** A **clarifier** agent reads the ticket, finds the repository and the code it is about, and
+  answers the open questions itself — from evidence, or for minor points by a decision listed as an assumption in the
+  plan you approve. You are asked only critical questions that stay unclear (money, security, compliance, data, the
+  wrong repository) — at most 3, usually none — each with "Ask the ticket author" (an @mention — Azure DevOps emails them).
+- **Tickets in one format.** `/ipayout:new` always writes Goal, What should change, scope, notes and checkable
+  acceptance criteria (a Bug: steps to reproduce, expected, actual). How to write such a ticket yourself, and an
+  Azure Boards template for it: the guide, section "Write a good ticket", and `plugins/ipayout/templates/ticket-template.md`.
 - **You decide twice.** You approve the plan and the delivery, one click each. A **critic** agent challenges both;
   an independent **reviewer** agent checks the real code.
 - **Nothing claimed that didn't happen.** Ticket states, commits and the PR are recorded from Azure DevOps's own
@@ -66,7 +70,7 @@ Linux tabs, copy buttons, printable).
 | `/ipayout:start` | Microsoft sign-in, pick a project you can access, then pick a ticket from a dropdown |
 | `/ipayout:board` | Your tickets, unassigned ones (also off-board and Tasks), work in progress, answered questions, draft PRs |
 | `/ipayout:ticket [id]` | One ticket → approved plan → tested, reviewed draft PR (no id: a dropdown, recommended ticket first) |
-| `/ipayout:new <change>` | Create a work item (you choose type and assignee, approve the draft), then implement it |
+| `/ipayout:new <change>` | Create a work item in the ticket format (Claude writes it, asks only critical values, one-click approval), then implement it |
 | `/ipayout:triage` | Suggest the right state for every open work item; you approve; Claude sets them |
 | `/ipayout:pr-fix <repo> <pr>` | Act on PR review comments and failed builds |
 | `/ipayout:runs` · `/ipayout:history` | Run audit trail, resume/cancel · every request by requester |

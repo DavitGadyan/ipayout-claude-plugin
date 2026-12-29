@@ -259,6 +259,40 @@ test("AT-10: review limit reached -> blocked, no delivery", async () => {
   assert.throws(() => call("review_record", { runId: id, decision: "approved", summary: "x" }), /state reviewing/);
 });
 
+test("a repository without .ipayout.json: Azure DevOps' 'not found' arrives as a FAILED call and is recorded (#170)", async () => {
+  // Claude Code reports a failed MCP call only to PostToolUseFailure — with the error text, not a tool_response
+  const hooks = JSON.parse(readFileSync(new URL("../hooks/hooks.json", import.meta.url), "utf8")).hooks;
+  assert.ok(hooks.PostToolUseFailure?.[0]?.hooks?.[0]?.args?.[0]?.endsWith("/scripts/audit.mjs"), "failed calls reach the audit hook too");
+  const fail = (input, error, extra = {}) => handlePostToolUse({ session_id: SID, hook_event_name: "PostToolUseFailure", tool_name: ado("repo_file"), tool_input: input, error, is_interrupt: false, ...extra }, loadSettings());
+  const { run } = call("run_start", { workItemId: 44, title: "No rules file", requestedBy: { name: "Bob", email: "bob@contoso.com" } });
+  const id = run.id;
+  call("run_update", { runId: id, to: "discovering_repository" });
+  call("research_record", { runId: id, summary: "x", questions: [], recommendation: "proceed" });
+  call("run_update", { runId: id, repo: { name: "demo" }, to: "planning" });
+  call("run_update", { runId: id, plan: { ...PLAN, checks: [{ name: "always", run: ALWAYS }] }, to: "awaiting_plan_approval" });
+  call("critique_record", { runId: id, stage: "plan", verdict: "pass", summary: "ok" });
+  const ap = call("run_approve", { runId: id, gate: "plan", summary: "ok" });
+  hook(ado("repo_create_branch"), { branchName: ap.plannedBranch }, [{ type: "text", text: "[]" }]);
+  hook(ado("wit_work_item_write"), { action: "update", id: 44 }, wiResponse(44, "Doing", "claude-active"));
+  call("workspace_prepare", { runId: id });
+  importBranch(ap.plannedBranch, { "/app.txt": "v1\n" });
+  const get = { action: "get_content", repositoryId: "demo", path: "/.ipayout.json", version: ap.plannedBranch, versionType: "Branch" };
+  // an interrupted call and another error are not "the file does not exist"
+  fail(get, "Interrupted by user", { is_interrupt: true });
+  fail(get, "Error getting file content: TF401019: The Git repository with name or identifier demo does not exist or you do not have permissions");
+  // the same answer passed through as content (not flagged as an error) is not written into the workspace
+  const body = JSON.stringify({ $id: "1", innerException: null, message: "TF401174: The item '/x.json' could not be found", typeName: "Microsoft.TeamFoundation.Git.Server.GitItemNotFoundException, Microsoft.TeamFoundation.Git.Server" });
+  assert.match(hook(ado("repo_file"), { ...get, path: "/x.json" }, wrap("REPOSITORY FILE CONTENT", body)).notes.join(" "), /does not exist/);
+  assert.throws(() => call("workspace_ready", { runId: id }), /fetch the repository's rules first/);
+  const out = fail(get, `Error getting file content: TF401174: The item '/.ipayout.json' could not be found in the repository 'demo' at the version specified by '<Branch: ${ap.plannedBranch} >' (resolved to commit 'c0ffee').`);
+  assert.match(out.evidence.map((e) => e.what).join(" "), /no \.ipayout\.json/);
+  assert.equal(call("workspace_ready", { runId: id }).state, "implementing", "the run continues without the rules file");
+  assert.ok(store.readAudit(id).some((e) => e.actor === "azure-devops" && /no \.ipayout\.json/.test(e.what || "")), "Azure DevOps' answer is in the audit trail");
+  // the real hook process accepts a failure event
+  const r = execFileSync(process.execPath, [new URL("../scripts/audit.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")], { input: JSON.stringify({ session_id: SID, hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_input: { command: "x" }, error: "exit 1" }), encoding: "utf8" });
+  assert.equal(r, "");
+});
+
 test("session switch: runs of another project are refused; AT-15 runs survive and can be cancelled", async () => {
   const id = store.list({ active: true }).find((r) => r.workItemId === 43).id;
   __setSession({ ...CTX, project: "Other" });

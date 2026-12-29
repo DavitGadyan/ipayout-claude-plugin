@@ -313,8 +313,9 @@ export function confirmTriage(input, session) {
 export function confirmDraft(input, session) {
   const d = session?.pendingDraft?.draftId === input.draftId ? session.pendingDraft.preview : null;
   if (!d) return { ask: "NEW WORK ITEM: this draft is unknown to the plugin — Deny, then draft it again with /ipayout:new." };
-  const fields = (d.fields || []).filter((f) => f.name !== "System.Title").map((f) => `${f.name}: ${clip(f.value, 240)}`);
-  return { ask: clip(`NEW WORK ITEM in ${d.project}: ${d.type} "${d.title}", assigned to ${d.assignee || "nobody"}.\n${fields.join("\n")}\nCreate it in Azure DevOps as you? Allow?`, 1800) };
+  // the whole ticket in the plugin's format (Goal, What should change, …, Acceptance criteria), as stored by the plugin
+  const fields = (d.fields || []).filter((f) => f.name !== "System.Title").map((f) => `${f.name}:\n${clip(f.value, 1400)}`);
+  return { ask: clip(`NEW WORK ITEM in ${d.project}: ${d.type} "${d.title}", assigned to ${d.assignee || "nobody"}.\n${fields.join("\n")}\nCreate it in Azure DevOps as you? Allow?`, 3200) };
 }
 
 /** Returns a block reason, or null. `ask` results are returned as {ask: reason}. */
@@ -410,6 +411,10 @@ export function confirmRunApproval(input, store, session, policy = {}) {
     lines.push(clip(one(run.plan?.summary), 500));
     lines.push(`Files: ${clip(one(list(run.plan?.changes).map(changePath).filter(Boolean).join(", ")), 400)}`);
     lines.push(`Checks: ${clip(one(list(run.plan?.checks).map((c) => c?.run).filter(Boolean).join(" | ") || "the repository's .ipayout.json checks"), 200)}`);
+    // what Claude decided without asking (not critical) — from the recorded research; answers the user gave win
+    const told = new Set(list(run.plan?.clarifications).map((c) => one(c?.question).toLowerCase()).filter(Boolean));
+    const assumed = list(run.research?.questions).filter((q) => q?.decision === "assumed" && !told.has(one(q.question).toLowerCase()));
+    if (assumed.length) lines.push(`Assumed by Claude, not asked (Deny to change): ${clip(one(assumed.map((q) => `${q.question} → ${q.answer}`).join("; ")), 500)}`);
   } else {
     const last = new Map();
     for (const c of run.checks || []) last.set(c.name, c);

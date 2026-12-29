@@ -1,6 +1,6 @@
 ---
 name: admin
-description: Admin guide for a company setting up ipayout - check the sign-in, add an "In Review" state between the in-progress state and Done, make sure the team board has a column for every state Claude uses (else tickets disappear from the board, e.g. a board with only Open and Done), per-repository settings (.ipayout.json) and how the plugin is rolled out. Gives exact steps; it does not change the organization itself.
+description: Admin guide for a company setting up ipayout - check the sign-in, add an "In Review" state between the in-progress state and Done, make sure the team board has a column for every state Claude uses (else tickets disappear from the board, e.g. a board with only Open and Done), per-repository settings (.ipayout.json), an Azure Boards ticket template in the ipayout ticket format, and how the plugin is rolled out. Gives exact steps; it does not change the organization itself.
 ---
 
 # /ipayout:admin — company setup checklist
@@ -37,7 +37,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md` and `${CLAUDE_PLUGIN_ROOT}
    `CLAUDE.md` (template: `${CLAUDE_PLUGIN_ROOT}/templates/CLAUDE.md.template`) by a normal PR.
    **Process states:** if the category rule picks the wrong state (e.g. "DEV Testing" instead of "Development"), set
    `states.active` / `states.review` in the company's `config.json` (a name, or `{"<type>": "<state>"}`).
-5. **Roll-out** — explain: users install the plugin (or managed settings install it), enter the organization once and
+5. **Ticket template** — tickets written in the browser should have the same format as the ones `/ipayout:new`
+   writes (Goal, What should change, scope, notes, acceptance criteria; a Bug: steps to reproduce, expected, actual).
+   Show `${CLAUDE_PLUGIN_ROOT}/templates/ticket-template.md` and the clicks: **Project settings** → **Team
+   configuration** → **Templates** → the work item type (Issue / User Story / Product Backlog Item, Bug, Task) →
+   **New template** → name "ipayout ticket" → **Add field**: Description (a Bug: Repro Steps) with the section
+   skeleton, Acceptance Criteria with the two criteria lines, Tags `repo:` → **Save**. People pick it with **New work
+   item → (template)** or the template's link. Well-formed tickets need fewer questions to the author.
+6. **Roll-out** — explain: users install the plugin (or managed settings install it), enter the organization once and
    sign in themselves each session. No credentials are distributed.
 
 Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

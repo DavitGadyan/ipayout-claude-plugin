@@ -51,6 +51,16 @@ const isError = (resp) => {
   return /"isError"\s*:\s*true/.test(s) || /^"?(Error|error)[: ]/.test(s.replace(/^\[?\{?"?type"?:"?text"?,"?text"?:"?/, ""));
 };
 const now = () => new Date().toISOString();
+// "the item does not exist" from Azure Repos (TF401174) — not a missing repository, branch or permission
+const OTHER_FAILURE = /TF401019|TF401027|TF401175|TF400813|TF400898|permission|not authori[sz]ed|unauthori[sz]ed|forbidden|\b40[13]\b/i;
+export const itemNotFound = (t) => /TF401174|GitItemNotFoundException/.test(String(t))
+  || (!OTHER_FAILURE.test(String(t)) && /\b(item|file|path)\b[^\n]{0,200}\b(could not be found|was not found|not found|does not exist)\b|\b404\b/i.test(String(t)));
+/** Azure DevOps' error JSON passed through as if it were file content (the MCP server may not flag it). */
+export function isItemNotFoundBody(t) {
+  const s = String(t ?? "").trim();
+  if (!s.startsWith("{") || s.length > 4000) return false;
+  try { const o = JSON.parse(s); return /ItemNotFoundException/.test(String(o?.typeName)) || (/^TF401174:/.test(String(o?.message)) && "innerException" in o); } catch { return false; }
+}
 /** Short content hash used for reviewed files, delivered files and the guard's insert records. */
 export const hashText = (t) => createHash("sha256").update(String(t)).digest("hex").slice(0, 16);
 /** What Claude sends as a file's content at delivery; the guard replaces it with the exact reviewed file. */
@@ -105,15 +115,16 @@ export function capture(run, toolName, input = {}, response) {
       ev.tree = { files: [...new Set([...(ev.tree?.files || []), ...files])], commitId: list.items[0]?.commitId || ev.tree?.commitId || null, at: now() };
       return `listed ${files.length} files of ${run.plannedBranch}`;
     }
-    if (input.action === "get_content" && !failed) {
-      const text = responseTexts(response).join("");
-      return { importFile: { path: input.path, content: text }, what: `imported ${input.path}` };
-    }
-    // the repository has no rules file: only Azure DevOps' own "not found" answer counts
-    if (input.action === "get_content" && failed && /^\/?\.ipayout\.json$/.test(String(input.path || ""))
-      && /TF401174|could not be found|not found|does not exist|404/i.test(JSON.stringify(response ?? ""))) {
-      ev.repoConfigAbsent = { at: now() };
+    const text = input.action === "get_content" ? responseTexts(response).join("") : "";
+    // Azure DevOps' "this file does not exist" — as a failed call, or as its error body returned like content
+    const missingFile = input.action === "get_content" && (failed ? itemNotFound(text || JSON.stringify(response ?? "")) : isItemNotFoundBody(text));
+    if (missingFile && /^\/?\.ipayout\.json$/.test(String(input.path || ""))) {
+      ev.repoConfigAbsent = { at: now() }; // the repository has no rules file: only Azure DevOps' own answer counts
       return "the branch has no .ipayout.json (Azure DevOps: not found)";
+    }
+    if (missingFile) return { what: `${input.path} not imported: Azure DevOps says it does not exist on ${run.plannedBranch}`, note: `${input.path} does not exist on ${run.plannedBranch} (Azure DevOps: not found) — it was not written to the workspace; list the folder again if a file is missing.` };
+    if (input.action === "get_content" && !failed) {
+      return { importFile: { path: input.path, content: text }, what: `imported ${input.path}` };
     }
   }
 

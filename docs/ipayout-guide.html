@@ -45,6 +45,7 @@ a { color: var(--accent); text-underline-offset: 2px; }
 a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 code, kbd { font-family: var(--f-mono); font-size: .9em; }
 :not(pre) > code { background: var(--surface-2); border: 1px solid var(--line-soft); border-radius: 5px; padding: .08em .38em; white-space: nowrap; }
+@media (max-width: 640px) { :not(pre) > code { white-space: normal; overflow-wrap: anywhere; } }
 kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: 0 .35em; background: var(--surface); }
 .skip { position: absolute; left: -999px; top: 8px; background: var(--accent); color: var(--accent-ink); padding: 8px 14px; border-radius: 6px; z-index: 10; }
 .skip:focus { left: 16px; }
@@ -233,7 +234,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 
 <header class="top">
   <div class="top-inner">
-    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.9.0</span></div>
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.10.0</span></div>
     <h1>Install and use guide</h1>
     <p class="lead">ipayout turns an Azure Boards ticket into a tested, independently reviewed <strong>draft pull request</strong> with Claude. You approve the plan and the delivery; a person always merges.</p>
     <ul class="facts">
@@ -274,8 +275,11 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
         </li>
         <li><a href="#session">Every session</a></li>
         <li><a href="#commands">Commands</a></li>
+        <li><a href="#write-ticket">Write a good ticket</a>
+          <ol><li><a href="#acceptance">Acceptance criteria</a></li><li><a href="#new-ticket">New tickets with /ipayout:new</a></li></ol>
+        </li>
         <li><a href="#ticket">Working on a ticket</a>
-          <ol><li><a href="#ask-author">Open questions and the author</a></li></ol>
+          <ol><li><a href="#ask-author">Open questions: only critical ones asked</a></li></ol>
         </li>
         <li><a href="#more">Review comments, runs, history</a></li>
         <li><a href="#repo">Repository setup</a></li>
@@ -297,6 +301,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
         <li><a href="#install">Install</a></li>
         <li><a href="#session">Every session</a></li>
         <li><a href="#commands">Commands</a></li>
+        <li><a href="#write-ticket">Write a good ticket</a></li>
         <li><a href="#ticket">Working on a ticket</a></li>
         <li><a href="#more">Review comments, runs, history</a></li>
         <li><a href="#repo">Repository setup</a></li>
@@ -339,7 +344,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
         <table>
           <thead><tr><th>Item</th><th>Needed?</th><th>Notes</th></tr></thead>
           <tbody>
-            <tr><td>Claude — desktop app, terminal or VS Code</td><td class="yes">Yes</td><td>The desktop app (Code tab) exists for Windows and macOS. On Linux use Claude Code in a terminal or VS Code.</td></tr>
+            <tr><td>Claude — desktop app, terminal or VS Code</td><td class="yes">Yes</td><td>Claude Code 2.1.119 or later (keep it updated). The desktop app (Code tab) exists for Windows and macOS. On Linux use Claude Code in a terminal or VS Code.</td></tr>
             <tr><td>Node.js 20 or later</td><td class="yes">Yes</td><td>Runs the plugin and Microsoft's Azure DevOps connection.</td></tr>
             <tr><td>Git</td><td class="yes">Yes</td><td>Used only on your computer, for comparing changes.</td></tr>
             <tr><td>A web browser on the same computer</td><td class="yes">Yes</td><td>For the Microsoft sign-in. Remote (SSH) and desktop-less computers are not supported.</td></tr>
@@ -517,7 +522,7 @@ git --version</code></pre></div>
             <tr><td><code>/ipayout:start</code></td><td>Signs you in, picks the project, then offers your best tickets in a dropdown.</td><td>Start of every session.</td></tr>
             <tr><td><code>/ipayout:board</code></td><td>Your tickets, unassigned ones (also Tasks and items the board hides), open PRs, stale claims — then the ticket dropdown.</td><td>To see the whole picture.</td></tr>
             <tr><td><code>/ipayout:ticket 123</code></td><td>Takes one ticket to a tested, reviewed draft pull request. Without a number: the ticket dropdown.</td><td>To work on a ticket.</td></tr>
-            <tr><td><code>/ipayout:new &lt;change&gt;</code></td><td>Creates a work item from your words (you choose type and assignee, approve the draft), then implements it.</td><td>When there is no ticket yet.</td></tr>
+            <tr><td><code>/ipayout:new &lt;change&gt;</code></td><td>Creates a work item from your words in the <a href="#write-ticket">ticket format</a> (writes the parts itself, asks only critical values, you approve the draft with one click), then implements it.</td><td>When there is no ticket yet.</td></tr>
             <tr><td><code>/ipayout:pr-fix &lt;repo&gt; &lt;pr&gt;</code></td><td>Acts on review comments and on a failed build of a pull request, on the same branch.</td><td>After reviewers commented or the build failed.</td></tr>
             <tr><td><code>/ipayout:triage</code></td><td>Suggests the right state for every open work item; sets the ones you approve (never Done/Closed).</td><td>When the board looks wrong.</td></tr>
             <tr><td><code>/ipayout:runs</code></td><td>Shows, resumes, cancels or unblocks unfinished work; <code>cleanup</code> frees disk space.</td><td>After an interruption or a restart.</td></tr>
@@ -531,14 +536,110 @@ git --version</code></pre></div>
     </section>
 
     <!-- 6 -->
+    <section id="write-ticket">
+      <h2><span class="num">06</span>Write a good ticket</h2>
+      <p class="sub">A ticket in this format can be started without questions: the clarifier finds the answers in it, the plan follows from it, and the reviewer checks every acceptance criterion. <code>/ipayout:new</code> always writes tickets this way.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Part</th><th>What to write</th><th>Example</th></tr></thead>
+          <tbody>
+            <tr><td>Type</td><td><strong>Bug</strong> = something is broken. <strong>Task</strong> = a small chore. <strong>User Story</strong>, Issue or Product Backlog Item = new behaviour.</td><td>User Story</td></tr>
+            <tr><td>Title</td><td><em>verb + what + where</em>, one line, at most 120 characters.</td><td>Round payout fees half-up in FeeCalculator</td></tr>
+            <tr><td><strong>Goal</strong></td><td>Why it is needed, and for whom.</td><td>Partners see 1 cent less than on their bank statement.</td></tr>
+            <tr><td><strong>What should change</strong></td><td>How it works afterwards: exact values, texts, limits, screens. A Bug: <strong>Expected</strong>.</td><td>Fees are rounded half-up to 2 decimals.</td></tr>
+            <tr><td>Now</td><td>How it works today. A Bug: <strong>Steps to reproduce</strong> and <strong>Actual</strong> (both required).</td><td>1.005 USD becomes 1.00 USD.</td></tr>
+            <tr><td>In scope / Out of scope</td><td>What is included, and what is not.</td><td>Out of scope: the old v1 API.</td></tr>
+            <tr><td>Notes</td><td>Where (screen, API, file), examples, links. Never customer data, passwords or keys.</td><td><code>src/Fees/FeeCalculator.cs</code></td></tr>
+            <tr><td><strong>Acceptance criteria</strong></td><td>1–10 lines that someone else can check: “Given … when … then …”, or an exact value or message. In the <em>Acceptance Criteria</em> field, or at the end of the description when the type has no such field.</td><td>Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD.</td></tr>
+            <tr><td>Tag</td><td><code>repo:&lt;repository&gt;</code> — the repository Claude works in.</td><td><code>repo:payments-api</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Goal, What should change and Acceptance criteria are required. The rest helps — every missing part is a question later.</p>
+
+      <h3>A ticket in this format</h3>
+      <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Azure Boards — #4821 · User Story</span></div>
+        <div class="shot-body"><div class="dlg">
+          <div class="field">Title<div class="input">Round payout fees half-up in FeeCalculator</div></div>
+          <div class="field">Description<div class="input"><strong>Goal</strong><br>Partners see 1 cent less than on their bank statement.<br><br><strong>What should change</strong><br>Fees are rounded half-up to 2 decimals.<br><br><strong>Now</strong><br>1.005 USD becomes 1.00 USD (rounded down).<br><br><strong>Out of scope</strong><br>• the old v1 API<br><br><strong>Notes</strong><br>src/Fees/FeeCalculator.cs rounds the fee.</div></div>
+          <div class="field">Acceptance Criteria<div class="input">1. Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD.<br>2. Given a fee of 1.004 USD, when the payout is calculated, then the fee is 1.00 USD.<br>3. The payout statement shows the same fee as the calculation.</div></div>
+          <div class="field">Tags<div class="input">repo:payments-api</div></div>
+        </div></div>
+      </div><p class="shot-cap">Illustration — your screen looks similar.</p>
+
+      <h3 id="acceptance">Acceptance criteria: checkable, not vague</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Vague — refused</th><th>Checkable</th></tr></thead>
+          <tbody>
+            <tr><td>Works correctly</td><td>Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD.</td></tr>
+            <tr><td>Bug is fixed</td><td>After 3 failed logins the message “Account locked for 15 minutes” is shown.</td></tr>
+            <tr><td>Faster</td><td>The payout list with 500 rows loads in under 2 seconds.</td></tr>
+            <tr><td>Looks better on mobile</td><td>On a 375 px wide screen the Pay button is fully visible without scrolling.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>Each line is one thing someone else can check — a test, a value, a message, a screen.</li>
+        <li>Money, fees, limits and rounding always with exact values and the currency.</li>
+        <li>Include the edge cases you care about (empty list, zero amount, the limit itself).</li>
+        <li>With <code>/ipayout:new</code>, Claude writes the criteria from your words; you see them in the draft and accept them with one click. Vague ones (“works”, “is fixed”, fewer than 3 words) are refused. Money values are never guessed — Claude asks.</li>
+      </ul>
+      <h3>Bugs</h3>
+      <p>In a Bug, the <em>Repro Steps</em> field holds <strong>Goal</strong> (who is affected), <strong>Steps to reproduce</strong> (numbered), <strong>Expected</strong>, <strong>Actual</strong> (the error message, exactly) and <strong>Notes</strong> (environment, version — without customer data). Acceptance criteria as above.</p>
+
+      <h3 id="new-ticket">New tickets with <code>/ipayout:new</code></h3>
+      <ol>
+        <li>Describe the change in your own words, for example <code>/ipayout:new partners must see the same fee as on their bank statement</code>.</li>
+        <li>Claude asks the type and who it is for, writes Goal, scope and acceptance criteria itself, and asks <strong>only critical values</strong> — for example an exact fee or rounding rule you did not give.</li>
+        <li>Claude Code's prompt shows the whole ticket in this format. <strong>Allow</strong> creates it as you, with the <code>repo:</code> tag; work on it starts at once.</li>
+      </ol>
+      <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude — Code tab</span></div>
+        <div class="shot-body">
+          <div class="msg user">/ipayout:new partners must see the same fee as on their bank statement</div>
+          <div class="pick">
+            <div class="q">How should the fee be rounded? (money — Claude does not guess)</div>
+            <div class="opt rec"><b>Half-up to 2 decimals (Recommended)</b><span>like the bank statement: 1.005 → 1.01 USD</span></div>
+            <div class="opt"><b>Half-even (banker's rounding)</b><span>1.005 → 1.00 USD</span></div>
+            <div class="opt"><b>Other</b><span>type the rule</span></div>
+          </div>
+          <div class="perm">
+            <h5>Claude wants to use ipayout · ticket_draft_approve</h5>
+<pre>NEW WORK ITEM in Payments: User Story "Round payout fees half-up in FeeCalculator", assigned to alex@contoso.com.
+System.Description:
+## Goal
+Partners see 1 cent less than on their bank statement.
+
+## What should change
+Fees are rounded half-up to 2 decimals.
+
+## Out of scope
+- the old v1 API
+
+_🤖 Drafted with Claude Code (ipayout) for Alex Developer._
+Microsoft.VSTS.Common.AcceptanceCriteria:
+1. Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD.
+2. Given a fee of 1.004 USD, when the payout is calculated, then the fee is 1.00 USD.
+System.Tags:
+repo:payments-api
+Create it in Azure DevOps as you? Allow?</pre>
+            <div class="btns"><span class="btn">Deny</span><span class="btn primary">Allow</span></div>
+          </div>
+        </div>
+      </div><p class="shot-cap">Illustration — your screen looks similar.</p>
+      <div class="note tip"><strong>Tickets written in the browser</strong><p>Admins can add this format as an Azure Boards template (Project settings → Team configuration → Templates), so every new ticket starts with these sections. <code>/ipayout:admin</code> gives the steps; the text to paste is in <code>plugins/ipayout/templates/ticket-template.md</code>.</p></div>
+      <div class="note ok"><strong>A ticket that misses parts</strong><p>The clarifier names what is missing (for example “no acceptance criteria”) and fills minor gaps itself as assumptions you see in the plan. Only critical gaps — money, security, data — are asked, and the author only when you choose that, with a short tip about this format.</p></div>
+    </section>
+
+    <!-- 7 -->
     <section id="ticket">
-      <h2><span class="num">06</span>Working on a ticket</h2>
+      <h2><span class="num">07</span>Working on a ticket</h2>
       <p class="sub">What happens after <code>/ipayout:ticket</code>. Claude shows each stage as <code>[n/10 Stage]</code>. Blue stages wait for you.</p>
       <ol class="flow">
         <li><span class="dot">1</span><h4>Ticket and claim <span class="pill ask">may ask you</span></h4><p>Without a number, Claude shows who is signed in and offers your tickets first, then unassigned ones (also Tasks and items the board hides). It claims the ticket at once — assigned to you, tag <code>claude-active</code> — so nobody else starts it. A ticket already past To Do keeps its state.</p></li>
-        <li><span class="dot">2</span><h4>Research and clarify <span class="pill ask">may ask you</span></h4><p>A <strong>clarifier</strong> agent reads the ticket, finds the repository and the code it is about, and researches the most reasonable answer to every open question — with evidence from the code, earlier tickets and pull requests. One dialog shows each question: a clear answer is marked <em>Recommended</em>; when it is still unclear, <strong>Ask the ticket author</strong> is recommended. That option is always there: Claude posts one comment that @mentions the author — Azure DevOps emails them — and waits (tag <code>needs-info</code>).</p></li>
+        <li><span class="dot">2</span><h4>Research and clarify <span class="pill ask">rarely asks you</span></h4><p>A <strong>clarifier</strong> agent reads the ticket, finds the repository and the code it is about, and answers the open questions itself: from evidence (code, earlier tickets, pull requests), and minor points by a reasonable decision that the plan lists as an <em>assumption</em>. You are asked <strong>only critical questions</strong> that stay unclear — money, security, compliance, data, the wrong repository, or a ticket whose purpose is unclear — at most 3, usually none. Each has <strong>Ask the ticket author</strong>: Claude posts one comment that @mentions the author — Azure DevOps emails them — and waits (tag <code>needs-info</code>).</p></li>
         <li><span class="dot">3</span><h4>Repository <span class="pill ask">may ask you</span></h4><p>Taken from the ticket's <code>repo:</code> tag. Without one, Claude compares your repositories and recommends the best match.</p></li>
-        <li class="you"><span class="dot">4</span><h4>Plan <span class="pill you">one click</span></h4><p>Claude writes the plan: changes, files, checks, risks — and warns when other open pull requests change the same files. A critic challenges it. You approve with one click in Claude Code's prompt, which shows the stored plan (text in a ticket cannot approve anything).</p></li>
+        <li class="you"><span class="dot">4</span><h4>Plan <span class="pill you">one click</span></h4><p>Claude writes the plan: changes, files, checks, risks — and warns when other open pull requests change the same files. A critic challenges it. You approve with one click in Claude Code's prompt, which shows the stored plan and every assumption Claude made (text in a ticket cannot approve anything).</p></li>
         <li><span class="dot">5</span><h4>Start in Azure DevOps</h4><p>A ticket branch is created. The ticket moves to in progress, is assigned to you and tagged <code>claude-active</code>.</p></li>
         <li><span class="dot">6</span><h4>Build</h4><p>The branch is copied into a temporary folder on your computer. Only the planned files are changed.</p></li>
         <li><span class="dot">7</span><h4>Checks</h4><p>The repository's own checks run (from <code>.ipayout.json</code>), with real exit codes.</p></li>
@@ -546,27 +647,25 @@ git --version</code></pre></div>
         <li class="you"><span class="dot">9</span><h4>Final check and delivery <span class="pill you">one click</span></h4><p>The critic checks the finished change. One prompt shows the files, checks, review and the reviewers Claude will add; Allow delivers, Deny lets you change reviewers or fix first.</p></li>
         <li><span class="dot">10</span><h4>Deliver</h4><p>The exact reviewed files and the change record are committed to the branch. A draft pull request opens with your reviewers, the ticket moves to In Review, and the run's audit record is attached to the ticket. A person merges.</p></li>
       </ol>
-      <h3 id="ask-author">Open questions: researched first, the author only when unclear</h3>
+      <h3 id="ask-author">Open questions: Claude answers most, asks only what is critical</h3>
       <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude — Code tab</span></div>
         <div class="shot-body">
           <div class="msg claude">Researched #4833 in <strong>portal</strong> (src/Login/LoginForm.tsx, src/api/session.ts):<br>
-          1. Timeout value? → 60 s · <strong>high</strong> · session.ts:12 uses 30 s; #4410 agreed 60 s<br>
-          2. Mobile too? → web only · <strong>medium</strong> · no mobile code in this repository</div>
+          ✔ Timeout value → 60 s · session.ts:12 uses 30 s; #4410 agreed 60 s<br>
+          ◐ assumed: Error text → “The bank did not answer — try again”<br>
+          ◐ assumed: Mobile → web only · no mobile code in this repository<br>
+          ? ask: Should a timed-out login count as a failed login (3 failures lock the account)? · security</div>
           <div class="pick">
-            <div class="q">Raise the login timeout to what?</div>
-            <div class="opt rec"><b>60 seconds (Recommended)</b><span>session.ts:12 uses 30 s; #4410 agreed 60 s for slow banks</span></div>
-            <div class="opt"><b>45 seconds</b><span>the gateway's own limit</span></div>
-            <div class="opt"><b>Ask the ticket author</b><span>@mention Priya Owner on the ticket — Azure DevOps emails them</span></div>
-          </div>
-          <div class="pick">
-            <div class="q">Does the change cover mobile login?</div>
-            <div class="opt rec"><b>Ask the ticket author (Recommended)</b><span>Not clear from the ticket or the code</span></div>
-            <div class="opt"><b>Web only</b><span>no mobile code in this repository</span></div>
+            <div class="q">Should a timed-out login count as a failed login (3 failures lock the account)?</div>
+            <div class="opt rec"><b>Ask the ticket author (Recommended)</b><span>Security rule — the ticket and the code do not decide it; @mention Priya Owner — Azure DevOps emails them</span></div>
+            <div class="opt"><b>No — only wrong passwords count</b><span>src/Login/lockout.ts counts only HTTP 401</span></div>
+            <div class="opt"><b>Yes — count it</b><span>stricter; may lock out customers of slow banks</span></div>
           </div>
         </div>
       </div><p class="shot-cap">Illustration — your screen looks similar.</p>
       <ol>
-        <li>The <strong>clarifier</strong> answers what the code, the ticket and earlier tickets already decide. Clear answers are recommended; you accept them in the same dialog. You often know the rest yourself.</li>
+        <li>The <strong>clarifier</strong> answers what the code, the ticket and earlier tickets already decide (✔), and decides minor points itself (◐ assumed). The plan approval prompt lists every assumption — <strong>Deny</strong> to change one.</li>
+        <li>Only <strong>critical</strong> unclear questions are asked — at most 3, usually none. You often know the answer yourself; otherwise pick <strong>Ask the ticket author</strong>.</li>
         <li>One comment on the ticket starts with an <strong>@mention</strong> of the person who created it (or someone you name). Azure DevOps sends them an <strong>email</strong> with a link to the ticket. Claude checks Azure DevOps's answer and tells you if the address was not found — then nobody was emailed and it asks whom to ask instead.</li>
         <li>The author answers <strong>in the ticket's Discussion</strong> (a reply to the email does not reach the ticket).</li>
         <li><code>/ipayout:board</code> shows <strong>💬 replied</strong>. Run <code>/ipayout:runs &lt;run&gt; resume</code>: Claude reads the answer, shows it to you, removes <code>needs-info</code> and continues with the plan.</li>
@@ -574,8 +673,7 @@ git --version</code></pre></div>
       <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Azure Boards — #4833 · Discussion</span></div>
         <div class="shot-body">
           <div class="msg claude"><strong style="color:var(--accent)">@Priya Owner</strong> — a few questions before work on #4833 starts (asked by Claude for Alex Developer):<br>
-          1. Should the timeout be raised or should the error message change? Proposed: raise it to 60 s — reply OK to accept.<br>
-          2. Does this affect the mobile login too? Proposed: web only.<br>
+          1. Should a timed-out login count as a failed login (3 failures lock the account)? Proposed: no — only wrong passwords count. Reply OK to accept.<br>
           <span class="hint">Please reply here in the ticket's Discussion (a reply to the notification email does not reach the ticket).</span></div>
         </div>
       </div><p class="shot-cap">Illustration — your screen looks similar.</p>
@@ -587,6 +685,7 @@ git --version</code></pre></div>
 Round payout fees half-up to 2 decimals; add tests for 0.005 cases.
 Files: src/Fees/FeeCalculator.cs, tests/FeeCalculatorTests.cs
 Checks: dotnet test
+Assumed by Claude, not asked (Deny to change): Test class? → FeeCalculatorRoundingTests
 Critic: PASS — scope and tests fit the ticket
 Approve?</pre>
           <div class="btns"><span class="btn">Deny</span><span class="btn primary">Allow</span></div>
@@ -607,9 +706,9 @@ Approve?</pre>
       <div class="note tip"><strong>Approval mode “auto”</strong><p>Claude does not stop at stages 4 and 9, but still stops when the critic blocks, checks fail, the review is not approved or the ticket is unclear.</p></div>
     </section>
 
-    <!-- 7 -->
+    <!-- 8 -->
     <section id="more">
-      <h2><span class="num">07</span>Review comments, runs and history</h2>
+      <h2><span class="num">08</span>Review comments, runs and history</h2>
       <h3>Review comments on a pull request</h3>
       <p><code>/ipayout:pr-fix &lt;repo&gt; &lt;pr&gt;</code> reads the open comments, plans one change per comment, and follows the same approve → change → check → review → approve path on the same branch. It then replies on each comment.</p>
       <h3>Unfinished work</h3>
@@ -628,9 +727,9 @@ Approve?</pre>
       <p><code>/ipayout:history</code> lists every delivered ticket by requester, from the change records committed with each pull request. Add <code>csv</code> or <code>md</code> to export.</p>
     </section>
 
-    <!-- 8 -->
+    <!-- 9 -->
     <section id="repo">
-      <h2><span class="num">08</span>Repository setup</h2>
+      <h2><span class="num">09</span>Repository setup</h2>
       <p class="sub">Before the first ticket in a repository. The team adds this through a normal pull request.</p>
       <ul>
         <li><strong>Tag tickets</strong> with <code>repo:&lt;repository name&gt;</code>, or Claude asks which repository.</li>
@@ -645,9 +744,9 @@ Approve?</pre>
       <p>Optional: a <code>CLAUDE.md</code> with the repository's rules, and <code>"reviewers"</code> in <code>.ipayout.json</code> as default reviewer suggestions. The default limit is 400 files per repository.</p>
     </section>
 
-    <!-- 9 -->
+    <!-- 10 -->
     <section id="admin">
-      <h2><span class="num">09</span>Company setup (admins)</h2>
+      <h2><span class="num">10</span>Company setup (admins)</h2>
       <p class="sub">Once per company. Full details: <code>docs/COMPANY_SETUP.md</code>, or run <code>/ipayout:admin</code>.</p>
       <ol class="steps">
         <li class="step"><h3>Microsoft Entra ID</h3><p>The Azure DevOps organization must be connected to Microsoft Entra ID (Organization settings → Microsoft Entra). Company organizations normally are.</p></li>
@@ -666,12 +765,13 @@ Approve?</pre>
         </li>
         <li class="step"><h3>“In Review” board state (recommended)</h3><p>Organization settings → Process → your process → <em>Create inherited process</em> → each ticket type → States → New state <strong>In Review</strong>, category <strong>Resolved</strong> → switch the project to the inherited process.</p></li>
         <li class="step"><h3>Board columns for every state</h3><p>A card shows on the board only when its state has a column. With only <em>Open</em> and <em>Done</em>, a ticket disappears as soon as Claude starts on it. Boards → Boards → the team's board → gear icon (Board settings) → <strong>Columns</strong> → <strong>+ Add column</strong> <em>In Progress</em>, mapped to the in-progress state (for example Doing, Active or Development) → <strong>+ Add column</strong> <em>In Review</em>, mapped to the review state → order Open → In Progress → In Review → Done → <strong>Save</strong>.</p></li>
+        <li class="step"><h3>Ticket template (recommended)</h3><p>So tickets written in the browser have the <a href="#write-ticket">ticket format</a>: Project settings → Team configuration → <strong>Templates</strong> → the work item type → <strong>New template</strong> → add Description (a Bug: Repro Steps) with the section headings, Acceptance Criteria and the <code>repo:</code> tag → <strong>Save</strong>. The text to paste: <code>plugins/ipayout/templates/ticket-template.md</code>.</p></li>
       </ol>
     </section>
 
-    <!-- 10 -->
+    <!-- 11 -->
     <section id="chrome">
-      <h2><span class="num">10</span>Optional: Claude in Chrome</h2>
+      <h2><span class="num">11</span>Optional: Claude in Chrome</h2>
       <p>ipayout does not need it: the Microsoft sign-in opens in your normal browser. If you want Claude to work in Chrome for other tasks:</p>
       <ol>
         <li>Install <a href="https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn">Claude from the Chrome Web Store</a>.</li>
@@ -681,9 +781,9 @@ Approve?</pre>
       <p><code>/ipayout:setup</code> shows whether it is connected.</p>
     </section>
 
-    <!-- 11 -->
+    <!-- 12 -->
     <section id="trouble">
-      <h2><span class="num">11</span>Troubleshooting</h2>
+      <h2><span class="num">12</span>Troubleshooting</h2>
       <p class="sub">Run <code>/ipayout:setup</code> first — it finds most problems and says what to do. Or search the list below.</p>
       <label for="trouble-filter" class="os-label">Search problems</label><br>
       <input id="trouble-filter" class="filter" type="search" placeholder="e.g. certificate, proxy, Connection closed" autocomplete="off">
@@ -692,6 +792,7 @@ Approve?</pre>
           <thead><tr><th>You see</th><th>Do this</th></tr></thead>
           <tbody>
             <tr><td>“ipayout is not ready on this computer” when a session starts</td><td>Follow the message, or run <code>/ipayout:setup</code>.</td></tr>
+            <tr><td>A run stops at “fetch the repository's rules first” although the repository has no <code>.ipayout.json</code></td><td>Fixed in 5.10.0 (Azure DevOps' “not found” answer was not recorded). Update the plugin, quit and reopen Claude, then <code>/ipayout:runs &lt;run&gt; resume</code>.</td></tr>
             <tr><td>“Connection closed”, or the ipayout tools are missing</td><td>Install Node.js (<a href="#step-tools">step 1</a>), then restart Claude (<a href="#step-restart">step 2</a>).</td></tr>
             <tr><td>Sign-in waits and nothing happens (Windows)</td><td>Update to 5.7.2 or later: the sign-in then always opens in the browser — check the taskbar. Press Stop and run <code>/ipayout:start</code> again.</td></tr>
             <tr><td>No sign-in window opens</td><td>Run <code>/ipayout:setup</code> — it downloads and reconnects the Azure DevOps connection. On Linux a desktop browser must be the default browser.</td></tr>
@@ -719,9 +820,9 @@ Approve?</pre>
       </div>
     </section>
 
-    <!-- 12 -->
+    <!-- 13 -->
     <section id="update">
-      <h2><span class="num">12</span>Update and remove</h2>
+      <h2><span class="num">13</span>Update and remove</h2>
       <h3>Update</h3>
       <p>Update the marketplace and the plugin from the Plugins screen, then restart Claude. In a terminal:</p>
       <div class="code"><div class="code-head"><span>Claude prompt</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin marketplace update ipayout-tools</code></pre></div>
@@ -731,15 +832,15 @@ Approve?</pre>
       <p>The plugin keeps run records in <code>.ipayout</code> in your home folder, and temporary ticket copies in <code>.ipayout</code> inside your work folder or in <code>ipayout-work</code> in your home folder. Delete them if you no longer need them.</p>
     </section>
 
-    <!-- 13 -->
+    <!-- 14 -->
     <section id="data">
-      <h2><span class="num">13</span>Data rules</h2>
+      <h2><span class="num">14</span>Data rules</h2>
       <div class="note warn"><strong>Keep sensitive data out.</strong><p>No card data, customer personal information or secrets in tickets or repositories used with Claude. Projects in PCI-DSS scope need your compliance team's approval first.</p></div>
     </section>
   </main>
 </div>
 
-<footer>ipayout v5.9.0 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
+<footer>ipayout v5.10.0 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
 
 <script>
 (function () {

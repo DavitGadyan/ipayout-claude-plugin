@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// PostToolUse hook:
+// PostToolUse + PostToolUseFailure hook (a call that FAILED — e.g. Azure DevOps' "not found" — is an answer too:
+// Claude Code reports it only to PostToolUseFailure, with the error text instead of a response):
 //  1. session_set (factory) → remember this Claude session's org/project/user/repos for the gates;
 //  2. `ado` MCP write calls → copy the REAL Azure DevOps response into the run (evidence the factory relies on);
 //  3. every tool call while a run is active → audit log (redacted);
@@ -89,7 +90,17 @@ function storeApproval(settings, sid, tool, response) {
 
 const cut = (v, n = 600) => { const s = typeof v === "string" ? v : JSON.stringify(v ?? ""); return s.length > n ? `${s.slice(0, n)}…` : s; };
 
+/** A failed call (PostToolUseFailure) as the error response the MCP server sent; null for an interrupted call. */
+export function failureAsResponse(data) {
+  if (data?.hook_event_name !== "PostToolUseFailure" && !(data?.tool_response === undefined && data?.error !== undefined)) return undefined;
+  if (data.is_interrupt) return null; // stopped by the user: not an answer from Azure DevOps
+  const text = typeof data.error === "string" ? data.error : JSON.stringify(data.error ?? "failed");
+  return { isError: true, content: [{ type: "text", text: text.slice(0, 20000) }] };
+}
+
 export function handlePostToolUse(data, settings = loadSettings()) {
+  const failure = failureAsResponse(data);
+  if (failure !== undefined) data = { ...data, tool_response: failure ?? { isError: true, content: [{ type: "text", text: "interrupted" }] }, interrupted: failure === null };
   const store = new RunStore(settings.dataDir);
   const tool = data.tool_name || "";
   const input = data.tool_input || {};
@@ -97,7 +108,15 @@ export function handlePostToolUse(data, settings = loadSettings()) {
   const out = { evidence: [], warnings: [], notes: [] }; // warnings: user + Claude; notes: Claude only
 
   if (tool === `${FACTORY}session_set` && !failedResponse(data.tool_response)) {
-    try { writeSession(settings.dataDir, sid, { ...validateContext(input), ...FRESH_BOARD_STATE() }); out.session = true; } catch { /* invalid → no session */ }
+    try {
+      const ctx = validateContext(input);
+      const prev = readSession(settings.dataDir, sid);
+      // the same project again (e.g. to add who is signed in): what was read from it stays valid; approvals do not
+      const keep = prev && sameText(prev.org, ctx.org) && sameText(prev.project, ctx.project)
+        ? { seen: prev.seen || {}, types: prev.types || {}, created: prev.created || [] } : {};
+      writeSession(settings.dataDir, sid, { ...ctx, ...FRESH_BOARD_STATE(), ...keep });
+      out.session = true;
+    } catch { /* invalid → no session */ }
   }
   storeApproval(settings, sid, tool, data.tool_response);
   storePending(settings, sid, tool, data.tool_response);
@@ -114,7 +133,7 @@ export function handlePostToolUse(data, settings = loadSettings()) {
   const session = readSession(settings.dataDir, sid);
   const active = store.list({ active: true }).filter((r) => !session || (r.org === session.org && r.project === session.project));
 
-  if (tool.startsWith(ADO) && session) {
+  if (tool.startsWith(ADO) && session && !data.interrupted) {
     const board = captureBoard(session, tool, input, data.tool_response);
     if (board.patch) updateSession(settings.dataDir, sid, () => board.patch);
     for (const e of board.events) if (isApprovalId(e.log)) { const { log, ...event } = e; store.audit(log, event); }
@@ -124,7 +143,7 @@ export function handlePostToolUse(data, settings = loadSettings()) {
   if (tool.startsWith(ADO) && session) recordAuditAttachment(store, tool, input, data.tool_response, out);
   if (tool === `${ADO}repo_file` && session) cacheChangeRecord(settings, session, input, data.tool_response);
 
-  if (tool.startsWith(ADO)) {
+  if (tool.startsWith(ADO) && !data.interrupted) {
     for (const run of active) {
       let what = capture(run, tool, input, data.tool_response);
       if (what && typeof what === "object" && what.importFile) {
@@ -171,11 +190,12 @@ export function handlePostToolUse(data, settings = loadSettings()) {
 
 if (process.argv[1]?.endsWith("audit.mjs")) {
   try {
-    const { warnings, notes } = handlePostToolUse(JSON.parse(readFileSync(0, "utf8") || "{}"));
+    const data = JSON.parse(readFileSync(0, "utf8") || "{}");
+    const { warnings, notes } = handlePostToolUse(data);
     if (warnings.length || notes.length) {
       process.stdout.write(JSON.stringify({
         ...(warnings.length ? { systemMessage: warnings.join("\n") } : {}),
-        hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: [...warnings, ...notes].join("\n") },
+        hookSpecificOutput: { hookEventName: data.hook_event_name === "PostToolUseFailure" ? "PostToolUseFailure" : "PostToolUse", additionalContext: [...warnings, ...notes].join("\n") },
       }));
     }
   } catch { /* auditing must never break the session */ }

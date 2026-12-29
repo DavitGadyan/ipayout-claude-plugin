@@ -13,7 +13,7 @@ It works the same on **Windows, macOS and Linux**, in the **Claude desktop app**
 
 | | Needed? | Notes |
 |---|---|---|
-| Claude (desktop app, terminal or VS Code) | Yes | The desktop app exists for Windows and macOS; on Linux use the terminal or VS Code. |
+| Claude (desktop app, terminal or VS Code) | Yes | Claude Code 2.1.119 or later (keep it updated). The desktop app exists for Windows and macOS; on Linux use the terminal or VS Code. |
 | Node.js 20 or later | Yes | Runs the plugin and Microsoft's Azure DevOps connection. |
 | Git | Yes | Used only on your computer. |
 | A web browser on the same computer | Yes | For the Microsoft sign-in. Remote (SSH) or desktop-less computers are not supported. |
@@ -101,7 +101,7 @@ or with the one thing to do next.
 |---|---|
 | `/ipayout:board` | Your tickets, unassigned ones (also Tasks and items the board hides) and what needs attention |
 | `/ipayout:ticket 123` | Takes ticket 123 to a draft pull request. Without a number: a dropdown, recommended ticket first, each with a short title |
-| `/ipayout:new <change>` | Creates a new work item (asks the type and who it is for, you approve the draft), then implements it |
+| `/ipayout:new <change>` | Creates a new work item in the ticket format below (Claude writes it, asks only critical values, you approve the draft with one click), then implements it |
 | `/ipayout:triage` | Suggests the right state for every open work item; after you approve, Claude sets them |
 | `/ipayout:pr-fix <repo> <pr>` | Handles review comments and a failed build on a pull request |
 | `/ipayout:runs` | Shows, resumes or cancels unfinished work |
@@ -112,12 +112,36 @@ or with the one thing to do next.
 
 Every command ends with the natural next step and "Not sure what to do next? Type `/ipayout:help`".
 
+## Write a good ticket
+
+A ticket in this format can be started without questions. `/ipayout:new` always writes tickets this way.
+
+| Part | What to write | Example |
+|---|---|---|
+| Type | Bug = broken; Task = small chore; User Story / Issue / PBI = new behaviour | User Story |
+| Title | verb + what + where, one line, ≤ 120 characters | Round payout fees half-up in FeeCalculator |
+| **Goal** | why, and for whom | Partners see 1 cent less than on their bank statement |
+| **What should change** (Bug: **Expected**) | how it works afterwards, exact values and texts | Fees are rounded half-up to 2 decimals |
+| Now (Bug: **Steps to reproduce** + **Actual**, required) | how it works today | 1.005 USD becomes 1.00 USD |
+| In scope / Out of scope | what is included and what is not | Out of scope: the old v1 API |
+| Notes | where (screen, API, file), examples, links — no customer data or secrets | `src/Fees/FeeCalculator.cs` |
+| **Acceptance criteria** | 1–10 checkable lines: "Given … when … then …" or an exact value or message | Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD |
+| Tag | `repo:<repository>` | `repo:payments-api` |
+
+Vague criteria ("works", "is fixed", "faster") are refused. With `/ipayout:new`, Claude writes the criteria from
+your words and you accept them with the draft (one click). Money, fees, limits and rounding always with exact values
+— never guessed. Admins can add this format as an Azure
+Boards template (`/ipayout:admin`; text: `plugins/ipayout/templates/ticket-template.md`). A ticket that misses parts:
+the clarifier names them, fills minor gaps as assumptions, and asks only critical ones.
+
 ## What happens on a ticket
 
 1. Claude **claims the ticket at once** (assigned to you, tag `claude-active`), so nobody else starts it. A
-   **clarifier** agent then researches the ticket: the repository, the code it is about, and the most reasonable
-   answer to each open question, with evidence. One dialog shows the questions: a clear answer is "Recommended";
-   an unclear one recommends asking the author. **Ask the ticket author** is always an option. If you choose it, it posts one comment that @mentions the
+   **clarifier** agent then researches the ticket: the repository, the code it is about, and an answer to each open
+   question — from evidence, or for minor points a decision that the plan lists as an assumption (Deny at plan
+   approval to change it). You are asked only **critical** questions that stay unclear — money, security,
+   compliance, data, the wrong repository, an unclear purpose — at most 3, usually none. Each has **Ask the ticket
+   author**. If you choose it, Claude posts one comment that @mentions the
    ticket's creator — **Azure DevOps emails them** — tags the ticket `needs-info` and waits. Claude tells you if the
    address was not found (then nobody was emailed). The author answers in the ticket's Discussion; `/ipayout:board`
    shows 💬, and `/ipayout:runs <run> resume` reads the answer and continues.

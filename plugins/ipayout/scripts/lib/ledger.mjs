@@ -30,7 +30,7 @@ export function timeline(run, audit = []) {
   add(run.created, "plugin", "run started", `#${run.workItemId} ${run.title}`);
   for (const h of run.history || []) add(h.at, h.actor, `${h.from} → ${h.to}`, h.reason);
   for (const [gate, a] of Object.entries(run.approvals || {})) if (a) add(a.at, a.by, `${gate} approved`, `${a.mode || ""}${a.summary ? ` — ${a.summary}` : ""}`);
-  if (run.research) add(run.research.at, "clarifier", `research: ${run.research.recommendation}`, `${run.research.questions.length} question(s); ${run.research.questions.filter((q) => q.recommend === "answer").length} answered from evidence${run.research.repository ? `; repository ${run.research.repository.name}` : ""}`);
+  if (run.research) add(run.research.at, "clarifier", `research: ${run.research.recommendation}`, `${run.research.questions.length} question(s); ${run.research.questions.filter((q) => q.decision ? q.decision === "answered" : q.recommend === "answer").length} answered from evidence, ${run.research.questions.filter((q) => q.decision === "assumed").length} assumed, ${run.research.questions.filter((q) => q.decision === "asked").length} asked${run.research.repository ? `; repository ${run.research.repository.name}` : ""}`);
   for (const [stage, c] of Object.entries(run.critique || {})) if (c) add(c.at, "critic", `${stage} critique: ${c.verdict}`, `${c.summary} (${(c.points || []).length} points)`);
   for (const c of run.checks || []) add(c.at, "plugin", `check ${c.name}: ${c.passed ? "passed" : "FAILED"}`, `${c.command} → exit ${c.exitCode} (${c.durationMs} ms)`);
   for (const r of run.review?.rounds || []) add(r.at, "reviewer", `review: ${r.decision}`, `${r.summary} — ${(r.findings || []).length} finding(s)${r.uncertainty ? `; uncertain: ${r.uncertainty}` : ""}`);
@@ -61,7 +61,7 @@ export function ledgerEntry(run, files, audit = []) {
     deliveryApproved: run.approvals.delivery || null, prId: run.prId || run.evidence?.pr?.id || null, recordedAt: new Date().toISOString(),
     state: run.state, problem: run.error || null,
     sensitive: run.sensitive?.files?.length ? run.sensitive.files : [],
-    research: run.research ? { recommendation: run.research.recommendation, repository: run.research.repository?.name || null, sections: run.research.sections.map((x) => x.path), questions: run.research.questions } : null,
+    research: run.research ? { recommendation: run.research.recommendation, repository: run.research.repository?.name || null, sections: run.research.sections.map((x) => x.path), questions: run.research.questions, missing: run.research.missing || [] } : null,
     critique: Object.fromEntries(Object.entries(run.critique || {}).map(([k, c]) => [k, { verdict: c.verdict, summary: c.summary, points: c.points || [] }])),
     reviewRounds: (run.review.rounds || []).map((r) => ({ at: r.at, decision: r.decision, summary: r.summary, findings: r.findings || [], evidence: r.evidence || [], uncertainty: r.uncertainty || null })),
     timeline: timeline(run, audit),
@@ -69,6 +69,10 @@ export function ledgerEntry(run, files, audit = []) {
 }
 
 /** One readable line per clarification, whatever shape the plan used ({question, answer}, {q, a}, or text). */
+/** How a researched question was settled (records before 5.10 only had `recommend`). */
+const decisionLabel = (q) => ({ answered: "answered from evidence", assumed: "assumed by Claude, not asked", asked: "asked (critical)" })[q.decision]
+  || (q.recommend === "answer" ? "recommended" : "ask the author");
+
 export function clarificationLine(c) {
   if (typeof c === "string") return `- ${c}`;
   const q = c.question ?? c.q ?? c.topic ?? "";
@@ -93,8 +97,10 @@ export function renderLedger(e) {
     `| Delivery approved | ${e.deliveryApproved ? `${e.deliveryApproved.by} at ${e.deliveryApproved.at}` : "no"} |`,
     "",
     "## Acceptance criteria", ...(e.acceptanceCriteria.length ? e.acceptanceCriteria.map((a) => `- ${a}`) : ["- (none recorded)"]),
-    ...(e.research?.questions?.length ? ["", "## Researched before asking (clarifier)", ...e.research.questions.map((q) =>
-      `- ${q.question} → proposed **${q.answer || "-"}** (${q.confidence}; ${q.recommend === "answer" ? "recommended" : "ask the author"})${q.evidence.length ? ` — evidence: ${q.evidence.join("; ")}` : ""}`)] : []),
+    ...(e.research?.questions?.length || e.research?.missing?.length ? ["", "## Researched before asking (clarifier)",
+      ...(e.research.missing?.length ? [`- Ticket format: missing ${e.research.missing.join(", ")}`] : []),
+      ...(e.research.questions || []).map((q) =>
+        `- ${q.question} → proposed **${q.answer || "-"}** (${q.confidence}; ${decisionLabel(q)})${q.evidence.length ? ` — evidence: ${q.evidence.join("; ")}` : ""}`)] : []),
     ...(e.clarifications?.length ? ["", "## Clarified before starting", ...e.clarifications.map(clarificationLine)] : []),
     "", "## Plan", e.planSummary || "-",
     "", "## Files changed", ...e.filesChanged.map((f) => `- \`${f}\``),

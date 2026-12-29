@@ -279,26 +279,47 @@ test("clarifier research: required before planning; the plugin decides what is r
   call("run_update", { runId: id, repo: { name: "demo" } });
   assert.throws(() => call("run_update", { runId: id, to: "planning" }), /clarifier/, "no planning without research");
   assert.throws(() => call("research_record", { runId: id, summary: "x", questions: [], recommendation: "Proceed" }), /exactly one of/);
+  // too many questions would be asked: merge them or decide the minor ones
+  const many = (n) => Array.from({ length: n }, (_, i) => ({ question: `Critical ${i}?`, answer: "x", confidence: "low", evidence: [], critical: true }));
+  assert.throws(() => call("research_record", { runId: id, summary: "x", questions: many(4), recommendation: "ask_author" }), /at most 3/);
   const out = call("research_record", {
     runId: id, summary: "show a greeting page", recommendation: "proceed",
     repository: { name: "demo", confidence: "high", why: "repo: tag" },
     sections: [{ path: "web/index.html", lines: "1-20", why: "the site's pages" }],
     questions: [
-      { question: "Which URL?", answer: "/hi", confidence: "high", evidence: ["ticket: 'at /hi'"], recommend: "answer" },
-      { question: "Greeting text?", answer: "Hi i-payout!", confidence: "high", evidence: [], recommend: "answer" }, // no evidence
-      { question: "Fee shown?", answer: "2%", confidence: "medium", evidence: ["src/fee.js:3"], recommend: "answer" },  // not clear
-      { question: "Dark mode?", answer: "no", confidence: "sure", evidence: ["x"], recommend: "answer" },               // bad value → low
-      { question: "Fifth?", answer: "dropped", confidence: "high", evidence: ["x"], recommend: "answer" },
+      { question: "Which URL?", answer: "/hi", confidence: "high", evidence: ["ticket: 'at /hi'"] },                       // clear → answered
+      { question: "Greeting text?", answer: "Hi i-payout!", confidence: "high", evidence: [] },                             // no evidence, minor → assumed
+      { question: "Which fee is shown?", answer: "2%", confidence: "medium", evidence: ["src/fee.js:3"], critical: false }, // money: asked anyway
+      { question: "Dark mode?", answer: "no", confidence: "sure", evidence: ["x"] },                                        // bad value → low, minor → assumed
+      { question: "Is this a real bug or a sample?", answer: "sample", confidence: "low", evidence: [], critical: true },     // critical → asked
+      { question: "Page title?", answer: "", confidence: "low", evidence: [] },                                              // no answer → asked
+      { question: "Footer?", answer: "keep", confidence: "medium", evidence: [] },
+      { question: "Logo?", answer: "keep", confidence: "medium", evidence: [] },
+      { question: "Ninth?", answer: "dropped", confidence: "high", evidence: ["x"] },
     ],
+    missing: ["acceptance criteria", "repo tag", "", "x".repeat(200)],
   });
-  assert.deepEqual(out.questions.map((q) => q.recommend), ["answer", "ask_author", "ask_author", "ask_author"], "only clear + evidence is recommended; at most 4");
-  assert.equal(out.recommendation, "ask_author", "a single unclear answer means: ask the author");
-  assert.match(out.next, /ALWAYS 'Ask the ticket author'/);
+  assert.deepEqual(out.questions.map((q) => q.decision), ["answered", "assumed", "asked", "assumed", "asked", "asked", "assumed", "assumed"], "the plugin decides; at most 8");
+  assert.equal(out.questions[2].critical, true, "money questions that are not clear are critical whatever the model says");
+  assert.equal(out.recommendation, "ask_author");
+  assert.match(out.next, /ONLY[\s\S]*3 critical question\(s\)[\s\S]*ALWAYS 'Ask the ticket author'[\s\S]*Never ask about/);
+  assert.match(out.next, /settled/, "the repository is settled by the research with high confidence — no repository question");
+  assert.ok(out.show.some((l) => /^◐ assumed Greeting text\? → Hi i-payout!/.test(l)));
+  assert.deepEqual(out.missing.slice(0, 2), ["acceptance criteria", "repo tag"], "gaps in the ticket format are kept (short)");
+  assert.equal(out.missing[2].length, 60);
+  assert.match(out.format, /lacks: acceptance criteria, repo tag/);
   call("run_update", { runId: id, to: "planning" });
   assert.throws(() => call("research_record", { runId: id, summary: "x", questions: [], recommendation: "proceed" }), /before planning/);
+  // the plan approval prompt lists what Claude assumed; an answer the user gave replaces the assumption
+  call("run_update", { runId: id, plan: { summary: "hi page", acceptanceCriteria: ["The page shows Hi"], clarifications: [{ question: "Dark mode?", answer: "yes", by: "dev" }], changes: ["web/index.html"], checks: [] }, to: "awaiting_plan_approval" });
+  call("critique_record", { runId: id, stage: "plan", verdict: "pass", summary: "ok" });
+  const ask = gate(fac("run_approve"), { runId: id, gate: "plan", summary: "x" }).ask;
+  assert.match(ask, /Assumed by Claude, not asked \(Deny to change\): Greeting text\? → Hi i-payout!; Footer\? → keep; Logo\? → keep/);
+  assert.doesNotMatch(ask, /Dark mode/);
   const run = store.get(id);
   const md = renderLedger(ledgerEntry(run, []));
-  assert.match(md, /## Researched before asking \(clarifier\)\n- Which URL\? → proposed \*\*\/hi\*\* \(high; recommended\) — evidence: ticket: 'at \/hi'/);
-  assert.match(md, /Fee shown\? → proposed \*\*2%\*\* \(medium; ask the author\)/);
+  assert.match(md, /## Researched before asking \(clarifier\)\n- Ticket format: missing acceptance criteria, repo tag, x{60}\n- Which URL\? → proposed \*\*\/hi\*\* \(high; answered from evidence\) — evidence: ticket: 'at \/hi'/);
+  assert.match(md, /Which fee is shown\? → proposed \*\*2%\*\* \(medium; asked \(critical\)\)/);
+  assert.match(md, /Greeting text\? → proposed \*\*Hi i-payout!\*\* \(high; assumed by Claude, not asked\)/);
   assert.match(md, /\| [^|]+ \| clarifier \| research: ask_author \|/);
 });

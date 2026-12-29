@@ -23,6 +23,8 @@ const store = new RunStore(settings.dataDir);
 const policy = settings.config;
 let session = null; // chosen by the user in this Claude session (memory only)
 let triageProposal = null; // the last board triage proposal (memory only; approved with triage_approve)
+// questions where a wrong guess costs money, security, data or compliance: never assumed, always asked when unclear
+const RISKY_QUESTION = /\b(fees?|amounts?|payouts?|pay-outs?|round(ing|ed)?|currenc(y|ies)|limits?|refunds?|charges?|pric(e|es|ing)|tax(es)?|interest|balances?|settlements?|pci|card(holder)?s?|cvv|kyc|aml|sanctions?|passwords?|secrets?|tokens?|permissions?|roles?|authenticat\w*|authori[sz]\w*|delet\w*|purg\w*|migrat\w*|gdpr|personal data|compliance|legal)\b/i;
 let ticketDraft = null; // the last new-ticket draft (memory only; approved with ticket_draft_approve)
 const rand = () => randomBytes(3).toString("hex");
 const minutesOld = (t) => (Date.now() - t) / 60_000;
@@ -209,12 +211,14 @@ const TOOLS = {
 
   // ---------- new ticket (/ipayout:new): draft → the user approves → one create
   ticket_draft: {
-    description: "New work item, step 1: build the exact new work item from the user's request (after asking type and assignee). {workItemType, title, description (user's words), acceptanceCriteria[] (never invented), repo (a session repository → tag repo:<name>), assignee {kind: me|unassigned|person, value: email for person}, descriptionField? ('System.Description' | 'Microsoft.VSTS.TCM.ReproSteps' for bugs), acceptanceField? (null when the type has no Microsoft.VSTS.Common.AcceptanceCriteria), format? (Markdown|Html), priority? (1-4), areaPath?, iterationPath? (inside the project)}. Show the preview; then ticket_draft_approve.",
+    description: "New work item, step 1: build the exact new work item in the TICKET FORMAT (CONVENTIONS 'Ticket format') from the user's request, after asking type, assignee and only critical missing values (money, security, data) — Claude writes the rest. {workItemType, title ('<verb> <what> <where>', ≤120), goal (why + for whom, user's words), change (what should be different afterwards / a Bug's expected behaviour), current? (how it works now; a Bug's actual behaviour — required for Bug), steps? [] (steps to reproduce — required for Bug), inScope? [], outOfScope? [], notes? (where: screen/API/file, examples, links — no customer data), acceptanceCriteria [] (1–10 checkable lines, 'Given … when … then …' or exact values, written from the user's words; the user accepts them with the draft), repo (a session repository → tag repo:<name>), assignee {kind: me|unassigned|person, value: email for person}, descriptionField? ('System.Description' | 'Microsoft.VSTS.TCM.ReproSteps' for bugs), acceptanceField? (null when the type has no Microsoft.VSTS.Common.AcceptanceCriteria — the criteria then go into the description), format? (Markdown|Html), priority? (1-4), areaPath?, iterationPath? (inside the project)}. The plugin writes the sections itself. Show the preview; then ticket_draft_approve.",
     schema: {
-      workItemType: { type: "string" }, title: { type: "string" }, description: { type: "string" }, acceptanceCriteria: { type: "array", items: { type: "string" } },
+      workItemType: { type: "string" }, title: { type: "string" }, goal: { type: "string" }, change: { type: "string" }, current: { type: "string" },
+      steps: { type: "array", items: { type: "string" } }, inScope: { type: "array", items: { type: "string" } }, outOfScope: { type: "array", items: { type: "string" } },
+      notes: { type: "string" }, acceptanceCriteria: { type: "array", items: { type: "string" } },
       repo: { type: "string" }, assignee: { type: "object" }, descriptionField: { type: "string" }, acceptanceField: { type: ["string", "null"] },
       format: { type: "string", enum: ["Markdown", "Html"] }, priority: { type: "number" }, areaPath: { type: "string" }, iterationPath: { type: "string" },
-      required: ["workItemType", "title", "description", "acceptanceCriteria", "repo", "assignee"],
+      required: ["workItemType", "title", "goal", "change", "acceptanceCriteria", "repo", "assignee"],
     },
     run(a) {
       const s = needSession();
@@ -223,7 +227,7 @@ const TOOLS = {
       ticketDraft = { draftId: `d-${Date.now()}-${rand()}`, at: Date.now(), project: s.project, workItemType: built.workItemType, title: a.title.trim(), fields: built.fields, assignee: a.assignee };
       return {
         draftId: ticketDraft.draftId,
-        preview: { project: s.project, type: built.workItemType, title: ticketDraft.title, assignee: a.assignee?.kind === "me" ? s.user?.email : a.assignee?.kind === "person" ? a.assignee.value : "unassigned", fields: built.fields.map((f) => ({ name: f.name, value: String(f.value).slice(0, 600) })) },
+        preview: { project: s.project, type: built.workItemType, title: ticketDraft.title, assignee: a.assignee?.kind === "me" ? s.user?.email : a.assignee?.kind === "person" ? a.assignee.value : "unassigned", fields: built.fields.map((f) => ({ name: f.name, value: String(f.value).slice(0, 4000) })) },
         next: "Show the preview, then ticket_draft_approve {draftId, title, workItemType}: Claude Code shows the draft and the user confirms with Allow (Deny → ask what to change).",
       };
     },
@@ -389,8 +393,8 @@ const TOOLS = {
   },
 
   research_record: {
-    description: "Record the clarifier agent's research (ticket step 2, before planning): summary, repository {name, confidence, why, alternatives}, sections [{path, lines, why}], questions [{question, answer, confidence high|medium|low, evidence[], alternatives[], recommend answer|ask_author}], recommendation proceed|ask_author. The plugin re-applies the rule: an answer is recommended only when its confidence is high AND it has evidence. Returns how to ask the user.",
-    schema: { runId: { type: "string" }, summary: { type: "string" }, repository: { type: "object" }, sections: { type: "array" }, questions: { type: "array" }, recommendation: { type: "string", enum: ["proceed", "ask_author"] }, required: ["runId", "summary", "questions", "recommendation"] },
+    description: "Record the clarifier agent's research (ticket step 2, before planning): summary, repository {name, confidence, why, alternatives}, sections [{path, lines, why}], questions [{question, answer, confidence high|medium|low, evidence[], alternatives[], critical true|false}] (≤ 8; Claude answers most itself), missing[] (parts of the ticket format the ticket lacks), recommendation proceed|ask_author. The plugin decides per question: ANSWERED (high confidence + evidence), ASSUMED (not critical: Claude uses its answer, listed in the plan approval) or ASKED (critical and not clear — at most 3). Returns how to continue.",
+    schema: { runId: { type: "string" }, summary: { type: "string" }, repository: { type: "object" }, sections: { type: "array" }, questions: { type: "array" }, missing: { type: "array", items: { type: "string" } }, recommendation: { type: "string", enum: ["proceed", "ask_author"] }, required: ["runId", "summary", "questions", "recommendation"] },
     run(a) {
       const run = store.get(a.runId);
       needRunInSession(run);
@@ -398,32 +402,48 @@ const TOOLS = {
       need(run.state === "discovering_repository" || (run.state === "blocked" && run.blockedFrom === "discovering_repository"), `research is recorded before planning, in discovering_repository (is ${run.state})`);
       const txt = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
       const arr = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
-      const questions = arr(a.questions).slice(0, 4).map((q) => {
+      const questions = arr(a.questions).slice(0, 8).map((q) => {
         const confidence = ["high", "medium", "low"].includes(q?.confidence) ? q.confidence : "low";
         const evidence = arr(q?.evidence).map((e) => txt(e, 200)).filter(Boolean).slice(0, 5);
+        const question = txt(q?.question, 300);
+        const answer = txt(q?.answer, 300);
+        // the plugin decides, not the model: clear = high confidence backed by evidence; money, security, data and
+        // compliance questions that are not clear are always critical, whatever the model said
+        const answered = confidence === "high" && evidence.length > 0 && !!answer;
+        const critical = !answered && (q?.critical === true || RISKY_QUESTION.test(question));
+        const decision = answered ? "answered" : critical || !answer ? "asked" : "assumed";
         return {
-          question: txt(q?.question, 300), answer: txt(q?.answer, 300), confidence, evidence,
+          question, answer, confidence, evidence, critical, decision,
           alternatives: arr(q?.alternatives).map((x) => txt(x, 200)).filter(Boolean).slice(0, 2),
-          // the plugin decides, not the model: a proposal is recommended only when it is clear and backed by evidence
-          recommend: q?.recommend === "answer" && confidence === "high" && evidence.length && txt(q?.answer, 1) ? "answer" : "ask_author",
+          recommend: decision === "asked" ? "ask_author" : "answer",
         };
       }).filter((q) => q.question);
-      const recommendation = questions.every((q) => q.recommend === "answer") ? a.recommendation : "ask_author";
+      const asked = questions.filter((q) => q.decision === "asked");
+      need(asked.length <= 3, `${asked.length} questions would be asked — at most 3: merge related critical questions, and decide the less important ones yourself (critical: false, with your answer) — they are listed as assumptions in the plan approval`);
+      const recommendation = asked.length ? "ask_author" : "proceed";
       const r = a.repository && typeof a.repository === "object" ? a.repository : {};
       run.research = {
         at: new Date().toISOString(), summary: txt(a.summary, 300), recommendation, questions,
         repository: r.name ? { name: txt(r.name, 100), confidence: ["high", "medium", "low"].includes(r.confidence) ? r.confidence : "low", why: txt(r.why, 300), alternatives: arr(r.alternatives).slice(0, 3).map((x) => ({ name: txt(x?.name, 100), why: txt(x?.why, 200) })) } : null,
         sections: arr(a.sections).slice(0, 10).map((x) => ({ path: txt(x?.path, 300), lines: txt(x?.lines, 40), why: txt(x?.why, 200) })).filter((x) => x.path),
+        missing: arr(a.missing).map((x) => txt(x, 60)).filter(Boolean).slice(0, 6), // gaps in the ticket format
       };
       store.save(run);
-      store.audit(run.id, { actor: "clarifier", event: "research", questions: questions.length, recommendation, repository: run.research.repository?.name || null });
+      store.audit(run.id, { actor: "clarifier", event: "research", questions: questions.length, asked: asked.length, assumed: questions.filter((q) => q.decision === "assumed").length, recommendation, repository: run.research.repository?.name || null });
       const s = session;
-      const settled = s?.repos?.length === 1 ? s.repos[0].name : null;
+      // the repository is settled by one session repository, or by the research with high confidence (the plan
+      // approval prompt names it, so a wrong one is still caught with one Deny); a repo: tag is checked by the skill
+      const research = run.research.repository;
+      const settled = s?.repos?.length === 1 ? s.repos[0].name
+        : research?.confidence === "high" && s?.repos?.some((x) => sameRepo(x.name, research.name)) ? research.name : null;
+      const lines = questions.map((q) => `${q.decision === "answered" ? "✔" : q.decision === "assumed" ? "◐ assumed" : "? ask"} ${q.question} → ${q.answer || "-"}`);
       return {
-        recommendation, repository: run.research.repository, sections: run.research.sections, questions,
-        next: questions.length || !settled
-          ? "ONE AskUserQuestion (≤4 questions, also in auto mode for any question recommended ask_author; in auto mode answers recommended 'answer' are accepted without asking and listed in the plan): the repository question first unless the repo: tag or a single session repository settles it (recommended repository first, its reason); then per research question: options = the researched answer (description: its evidence in one line), its alternatives, and ALWAYS 'Ask the ticket author'. '(Recommended)' goes on the researched answer when recommend is 'answer', otherwise on 'Ask the ticket author'. Accepted answers → plan clarifications {question, answer, by: 'research, accepted by <user>' | '<user>'}; any 'Ask the ticket author' → CONVENTIONS 'Questions to the ticket author' with the researched answers as the proposals."
-          : `the ticket is clear and the repository is ${settled} — say so in one line and continue`,
+        recommendation, repository: research, sections: run.research.sections, questions, missing: run.research.missing,
+        ...(run.research.missing.length ? { format: `The ticket lacks: ${run.research.missing.join(", ")} (CONVENTIONS 'Ticket format') — say so in one line.` } : {}),
+        show: lines,
+        next: asked.length || !settled
+          ? `Show 'show' (one line each: ✔ answered from evidence, ◐ assumed — the user can change it at plan approval). Then ONE AskUserQuestion with ONLY: the repository question${settled ? " (not needed: settled)" : " first (recommended repository first, its reason; skip it when the ticket's repo: tag names a session repository)"} and the ${asked.length} critical question(s) marked '? ask' — also in auto mode. Per question: options = the researched answer (description: its evidence in one line), its alternatives, and ALWAYS 'Ask the ticket author' — '(Recommended)' on 'Ask the ticket author'. Never ask about '✔' or '◐' items. Accepted answers → plan clarifications {question, answer, by: '<user>'}; any 'Ask the ticket author' → CONVENTIONS 'Questions to the ticket author' (only the asked questions, with the researched answers as proposals).`
+          : `No questions to ask. Show 'show' (one line each: ✔ answered from evidence, ◐ assumed — the user can change it at plan approval) and that the repository is ${settled}; then continue to the plan. Answered and assumed items are already recorded — the plan approval prompt lists the assumptions.`,
       };
     },
   },

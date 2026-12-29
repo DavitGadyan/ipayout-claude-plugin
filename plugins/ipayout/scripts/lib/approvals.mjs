@@ -145,26 +145,100 @@ export const checkRunTicketRead = (id, session) =>
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
+// The ticket format (CONVENTIONS "Ticket format"): every work item Claude creates has the same sections, in this order,
+// so the clarifier, the planner and the reviewer find the goal, the expected behaviour and the criteria at once.
+export const TITLE_MAX = 120;
+const VAGUE = /^(it\s+|this\s+|everything\s+)?(works?|should\s+work(\s+(properly|correctly|fine|well))?|is\s+(done|fixed|ok|okay|correct|working)|done|fixed|ok|okay|correct|as\s+expected|tbd|n\/?a|to\s+do)[.!]?$/i;
+const flat = (v) => String(v ?? "").replace(/\s+/g, " ").trim();
+const list = (v, name, max, each = 500) => {
+  const items = (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map(flat).filter(Boolean);
+  if (items.length > max) throw new Error(`${name}: at most ${max} items`);
+  const long = items.find((x) => x.length > each);
+  if (long) throw new Error(`${name}: each item at most ${each} characters`);
+  return items;
+};
+const text = (v, name, max, why) => {
+  const t = typeof v === "string" ? v.trim() : "";
+  if (!t) throw new Error(`${name}: ${why}`);
+  if (t.length > max) throw new Error(`${name}: at most ${max} characters`);
+  return t;
+};
+
+/** The acceptance criteria: 1–10 checkable lines. Vague ones ("works", "is fixed") are refused. */
+export function checkCriteria(v) {
+  const criteria = list(v, "acceptanceCriteria", 10);
+  if (!criteria.length) throw new Error("at least one acceptance criterion is required — write checkable criteria from the user's words (they appear in the draft the user approves); exact money, security or data values are asked, never guessed");
+  criteria.forEach((c, i) => {
+    if (VAGUE.test(c) || c.split(" ").length < 3) {
+      throw new Error(`acceptance criterion ${i + 1} ("${c.slice(0, 60)}") is too vague — write what someone can check: "Given … when … then …", or an exact value or message`);
+    }
+  });
+  return criteria;
+}
+
+/** Render the sections of the ticket format as Markdown or Html. */
+function renderSections(sections, format) {
+  return sections.map(([h, body]) => {
+    if (format === "Html") {
+      const b = Array.isArray(body.items)
+        ? `<${body.ordered ? "ol" : "ul"}>${body.items.map((x) => `<li>${esc(x)}</li>`).join("")}</${body.ordered ? "ol" : "ul"}>`
+        : `<p>${esc(body).replace(/\r?\n/g, "<br>")}</p>`;
+      return `<h2>${esc(h)}</h2>${b}`;
+    }
+    const b = Array.isArray(body.items) ? body.items.map((x, i) => `${body.ordered ? `${i + 1}.` : "-"} ${x}`).join("\n") : body;
+    return `## ${h}\n${b}`;
+  }).join(format === "Html" ? "" : "\n\n");
+}
+
 /** Build the exact fields of a new work item from the user's draft. Throws with a message for Claude/the user. */
 export function buildDraftFields(a, { project, user, repo, policy = {} }) {
   const types = policy?.new_ticket?.work_item_types || DEFAULT_NEW_TYPES;
   const type = types.find((t) => lc(t) === lc(a.workItemType));
   if (!type) throw new Error(`work item type "${a.workItemType}" cannot be created by Claude (allowed: ${types.join(", ")})`);
-  if (!oneLine(a.title, 255)) throw new Error("title: one line, 1–255 characters");
-  if (typeof a.description !== "string" || !a.description.trim() || a.description.length > 32000) throw new Error("description: 1–32000 characters, in the user's own words");
-  const criteria = (Array.isArray(a.acceptanceCriteria) ? a.acceptanceCriteria : []).map((c) => String(c).trim()).filter(Boolean);
-  if (!criteria.length) throw new Error("at least one acceptance criterion is required — ask the user, never invent one");
+  if (!oneLine(a.title, TITLE_MAX)) throw new Error(`title: one line, 1–${TITLE_MAX} characters — "<verb> <what> <where>", e.g. "Round payout fees half-up in FeeCalculator"`);
+  if (a.description !== undefined && (a.goal === undefined || a.change === undefined)) {
+    throw new Error("use the ticket format instead of one description: goal, change (a Bug also steps and current), optional current, inScope, outOfScope, notes — CONVENTIONS \"Ticket format\"");
+  }
+  const bug = lc(type) === "bug";
+  const goal = text(a.goal, "goal", 4000, "why this is needed and for whom, in the user's words — ask if unclear");
+  const change = text(a.change, "change", 8000, bug ? "the expected behaviour — what should happen instead" : "what should be different afterwards (the expected behaviour), in the user's words");
+  const current = typeof a.current === "string" && a.current.trim() ? text(a.current, "current", 8000, "") : null;
+  if (bug && !current) throw new Error("current: what happens now (the actual behaviour) — required for a Bug");
+  const steps = list(a.steps, "steps", 20);
+  if (bug && !steps.length) throw new Error("steps: the steps to reproduce — required for a Bug (ask the user)");
+  const inScope = list(a.inScope, "inScope", 10);
+  const outOfScope = list(a.outOfScope, "outOfScope", 10);
+  const notes = typeof a.notes === "string" && a.notes.trim() ? text(a.notes, "notes", 8000, "") : null;
+  const criteria = checkCriteria(a.acceptanceCriteria);
   if (!repo) throw new Error("repo: one of this session's repositories is required (it becomes the repo: tag)");
   const format = a.format === "Html" ? "Html" : "Markdown";
-  const list = format === "Html" ? `<ul>${criteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ul>` : criteria.map((c) => `- ${c}`).join("\n");
   const descField = a.descriptionField === "Microsoft.VSTS.TCM.ReproSteps" ? "Microsoft.VSTS.TCM.ReproSteps" : "System.Description";
   const accField = a.acceptanceField === null ? null : "Microsoft.VSTS.Common.AcceptanceCriteria";
-  const description = accField ? a.description
-    : `${a.description}${format === "Html" ? "<h3>Acceptance criteria</h3>" : "\n\n### Acceptance criteria\n"}${list}`;
+
+  const sections = [["Goal", goal]];
+  if (bug) sections.push(["Steps to reproduce", { items: steps, ordered: true }], ["Expected", change], ["Actual", current]);
+  else {
+    sections.push(["What should change", change]);
+    if (current) sections.push(["Now", current]);
+    if (steps.length) sections.push(["Steps", { items: steps, ordered: true }]);
+  }
+  if (inScope.length) sections.push(["In scope", { items: inScope }]);
+  if (outOfScope.length) sections.push(["Out of scope", { items: outOfScope }]);
+  if (notes) sections.push(["Notes", notes]);
+  const criteriaList = { items: criteria, ordered: true };
+  if (!accField) sections.push(["Acceptance criteria", criteriaList]);
+  const by = flat(user?.name) || flat(user?.email);
+  const sign = `🤖 Drafted with Claude Code (ipayout)${by ? ` for ${by}` : ""}.`;
+  const description = `${renderSections(sections, format)}${format === "Html" ? `<p><em>${esc(sign)}</em></p>` : `\n\n_${sign}_`}`;
+  if (description.length > 32000) throw new Error("the description is longer than 32000 characters — shorten it");
+  const criteriaText = format === "Html"
+    ? `<ol>${criteria.map((c) => `<li>${esc(c)}</li>`).join("")}</ol>`
+    : criteria.map((c, i) => `${i + 1}. ${c}`).join("\n");
+
   const fields = [
     { name: "System.Title", value: a.title.trim() },
     { name: descField, value: description, format },
-    ...(accField ? [{ name: accField, value: list, format }] : []),
+    ...(accField ? [{ name: accField, value: criteriaText, format }] : []),
     { name: "System.Tags", value: `repo:${repo}` },
   ];
   const who = a.assignee || {};
