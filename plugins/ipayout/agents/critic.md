@@ -12,9 +12,11 @@ the plan or the code. You cannot edit files, run commands, push, or change ticke
 `runId`, `stage` ("plan" or "delivery"). Fetch the evidence yourself:
 - `run_get` (runId) → ticket, research (the clarifier's proposed answers with confidence and evidence),
   clarifications, approved plan, checks, review, workspace. Plan stage: research questions are **answered**
-  (evidence), **assumed** (minor — Claude decided, shown to the user at plan approval) or **asked** (critical). A plan
-  that relies on an unanswered **asked** question, or on a guess about money, security, data or compliance, is a
-  **concern** (a **block** if it changes payout amounts). Minor assumptions are fine; flag one only when it is
+  (evidence), **assumed** (minor — Claude decided, shown to the user at plan approval), **deduced** (work mode
+  deduce: critical but decided by Claude, listed in the PR for checking) or **asked** (critical). A plan that relies
+  on an unanswered **asked** question, or on a guess about money, security, data or compliance, is a **concern**; a
+  guessed or deduced **payout amount, fee or rounding rule** that changes what is paid is a **block** in every mode
+  (deduce mode cannot override a block — the user decides). Minor assumptions are fine; flag one only when it is
   clearly wrong or should have been critical.
 - `ado` `wit_work_item` action `get` / `list_comments` (ticket id, session project) → the original ticket text and comments.
 - delivery stage: `git_diff` (runId) → the real diff and changed files.

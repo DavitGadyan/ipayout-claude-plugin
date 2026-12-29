@@ -28,7 +28,8 @@ Show "Signed in as <name> <email>" (from the session).
    Take everything from the user's words and the code, and **fill the parts yourself** — write checkable acceptance
    criteria from what the user said, a sensible scope, the notes. **Ask only what is critical** (CONVENTIONS
    **Asking the user**): the goal or the change itself is unclear, or exact money, fee, limit, rounding, security or
-   data values are missing — then ONE AskUserQuestion (≤ 3 questions) with concrete proposals, the best first
+   data values are missing — then ONE AskUserQuestion (≤ 3 questions; work mode **deduce**: ≤ 2, and only when no
+   reasonable value can be deduced) with concrete proposals, the best first
    "(Recommended)". Everything else the user checks in the draft (one click; Deny → change it).
    Bug with `Microsoft.VSTS.TCM.ReproSteps` → `descriptionField` = that field. Type without
    `Microsoft.VSTS.Common.AcceptanceCriteria` → `acceptanceField: null` (the criteria go into the description).

@@ -23,7 +23,14 @@
   "states": {
     "active": "auto",
     "review": "auto",
-    "_note": "auto = by state category (first InProgress / first Resolved state of the type). Or a state name, or {\"<type>\": \"<state>\", \"*\": \"<state>\"}."
+    "_note": "auto = the team board decides (work_board_columns targets): active = the Doing column (else the first in-progress column), review = the PR column (else a column named like review), done = the last column — without a board column: the first InProgress / first Resolved state (else a state named like review). Or a state name, or {\"<type>\": \"<state>\", \"*\": \"<state>\"}."
+  },
+  "board": {
+    "columns": {
+      "active": "Doing",
+      "review": "PR"
+    },
+    "_note": "The board Claude needs: Open | Doing | PR | Done. /ipayout:board-setup adds a missing Doing or PR column (the names here), mapped to the start and review states; existing columns are never changed."
   },
   "review": {
     "max_fix_cycles": 3

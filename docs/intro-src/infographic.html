@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ipayout at a glance</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<style>
+  :root { --bg: #F4F6FA; --card: #fff; --ink: #0B1424; --muted: #5B6578; --line: #E1E6EF; --accent: #2457F5; --accent-soft: #E7EEFF; --ok: #0F9D58; --ok-soft: #E3F5EC; --you: #B4530A; --you-soft: #FFF1E2; --mono: "JetBrains Mono", ui-monospace, monospace; }
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 1200px; background: var(--bg); color: var(--ink); font-family: Inter, -apple-system, "Segoe UI", sans-serif; }
+  .page { padding: 56px 64px 48px; }
+  code { font-family: var(--mono); font-size: .92em; background: var(--accent-soft); color: #1B3FB8; padding: 1px 7px; border-radius: 6px; }
+  .head { background: var(--ink); color: #fff; border-radius: 28px; padding: 44px 48px; position: relative; overflow: hidden; }
+  .head .brand { display: flex; align-items: center; gap: 12px; font-size: 20px; font-weight: 600; color: #B9C4DA; }
+  .head .mark { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #2457F5, #6A8BFF); display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 17px; }
+  .head h1 { margin: 22px 0 0; font-size: 54px; line-height: 1.06; letter-spacing: -.03em; font-weight: 800; max-width: 960px; text-wrap: balance; }
+  .head h1 b { color: #8FB0FF; }
+  .head p { margin: 16px 0 0; font-size: 22px; color: #C9D2E3; max-width: 860px; line-height: 1.45; }
+  .flow { display: flex; gap: 12px; align-items: center; margin-top: 28px; flex-wrap: wrap; }
+  .flow .n { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 14px; padding: 12px 18px; font-size: 19px; font-weight: 600; display: flex; gap: 10px; align-items: center; }
+  .flow .n svg { width: 22px; height: 22px; color: #8FB0FF; }
+  .flow .a svg { width: 24px; height: 24px; color: #6B7894; }
+  h2 { margin: 44px 0 16px; font-size: 15px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); font-weight: 800; display: flex; align-items: center; gap: 12px; }
+  h2 .num { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 15px; letter-spacing: 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+  .card { background: var(--card); border: 1.5px solid var(--line); border-radius: 20px; padding: 24px; }
+  .card .ic { width: 50px; height: 50px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); margin-bottom: 14px; }
+  .card .ic svg { width: 26px; height: 26px; }
+  .card h3 { margin: 0 0 6px; font-size: 22px; letter-spacing: -.01em; }
+  .card p { margin: 0; font-size: 17px; line-height: 1.45; color: var(--muted); }
+  .list { display: grid; gap: 10px; }
+  .row { display: grid; grid-template-columns: 46px 1fr auto; gap: 18px; align-items: center; background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 12px 18px; }
+  .row .ic { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+  .row .ic svg { width: 24px; height: 24px; }
+  .row h4 { margin: 0; font-size: 20px; }
+  .row p { margin: 2px 0 0; font-size: 16px; color: var(--muted); }
+  .tag { font-size: 15px; font-weight: 700; padding: 7px 14px; border-radius: 999px; white-space: nowrap; }
+  .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .tag.once { background: var(--accent-soft); color: var(--accent); }
+  .tag.opt { background: #EEF0F4; color: var(--muted); }
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .step { background: var(--card); border: 1.5px solid var(--line); border-radius: 20px; padding: 22px; display: grid; gap: 10px; align-content: start; }
+  .step .n { width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 800; font-size: 16px; }
+  .step h3 { margin: 0; font-size: 21px; }
+  .step p { margin: 0; font-size: 16.5px; color: var(--muted); line-height: 1.5; }
+  .step .in { font-family: var(--mono); font-size: 13px; white-space: nowrap; letter-spacing: -.02em; border: 1.5px solid var(--line); background: #FAFBFD; border-radius: 10px; padding: 8px 10px; color: var(--ink); }
+  .pipe { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .p { background: var(--card); border: 1.5px solid var(--line); border-radius: 16px; padding: 16px 16px; display: grid; gap: 6px; align-content: start; }
+  .p .t { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 17.5px; }
+  .p .t svg { width: 22px; height: 22px; color: var(--accent); flex: none; }
+  .p span { font-size: 15px; color: var(--muted); line-height: 1.4; }
+  .p.you { background: var(--you-soft); border-color: #F3C58F; } .p.you .t { color: var(--you); } .p.you .t svg { color: var(--you); }
+  .p.done { background: var(--ok-soft); border-color: #A7DDBF; } .p.done .t svg { color: var(--ok); }
+  .safe .card { display: grid; grid-template-columns: 50px 1fr; gap: 16px; align-items: center; padding: 18px 20px; }
+  .safe .card .ic { margin: 0; background: var(--ok-soft); color: var(--ok); }
+  .safe .card h3 { font-size: 19px; margin-bottom: 2px; }
+  .safe .card p { font-size: 15.5px; }
+  .foot { margin-top: 40px; background: var(--card); border: 1.5px solid var(--line); border-radius: 22px; padding: 26px 30px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+  .foot .q { font-size: 22px; font-weight: 700; }
+  .foot .q small { display: block; font-size: 16px; color: var(--muted); font-weight: 500; margin-top: 4px; }
+  .foot .cmd { font-family: var(--mono); font-size: 30px; font-weight: 600; background: var(--ink); color: #fff; padding: 14px 26px; border-radius: 16px; white-space: nowrap; }
+  .foot .cmd b { color: #8FB0FF; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="page" id="page">
+  <div class="head">
+    <div class="brand"><div class="mark">ip</div>ipayout · plugin for the Claude desktop app</div>
+    <h1>From an Azure Boards ticket to a <b>reviewed pull request</b> — in two clicks.</h1>
+    <p>Claude reads the ticket, changes the code, runs the checks and gets an independent review. You approve twice; a person merges.</p>
+    <div class="flow">
+      <div class="n"><i data-lucide="ticket"></i>Azure Boards ticket</div><div class="a"><i data-lucide="arrow-right"></i></div>
+      <div class="n"><i data-lucide="sparkles"></i>Claude does the work</div><div class="a"><i data-lucide="arrow-right"></i></div>
+      <div class="n"><i data-lucide="git-pull-request"></i>Draft pull request</div>
+    </div>
+  </div>
+
+  <h2>Why use it</h2>
+  <div class="grid3">
+    <div class="card"><div class="ic"><i data-lucide="zap"></i></div><h3>Less routine work</h3><p>Claude finds the code, makes the change and runs your repository's checks.</p></div>
+    <div class="card"><div class="ic"><i data-lucide="mouse-pointer-click"></i></div><h3>You stay in charge</h3><p>One click for the plan, one for the delivery. Only critical questions are asked.</p></div>
+    <div class="card"><div class="ic"><i data-lucide="eye"></i></div><h3>Everyone can see it</h3><p>Who asked, who approved and what changed — on the ticket and in the pull request.</p></div>
+  </div>
+
+  <h2>What you need</h2>
+  <div class="list">
+    <div class="row"><div class="ic"><i data-lucide="monitor"></i></div><div><h4>Claude desktop app on Windows</h4><p>Signed in with your Claude account</p></div><span class="tag ok">✓ You have it</span></div>
+    <div class="row"><div class="ic"><i data-lucide="building-2"></i></div><div><h4>Your Azure DevOps work account</h4><p>Organization <b>i-payout</b>, with access to your project</p></div><span class="tag ok">✓ You have it</span></div>
+    <div class="row"><div class="ic"><i data-lucide="globe"></i></div><div><h4>Your default web browser</h4><p>The Microsoft sign-in opens there — no passwords or access tokens to share</p></div><span class="tag ok">✓ You have it</span></div>
+    <div class="row"><div class="ic"><i data-lucide="download"></i></div><div><h4>Node.js and Git</h4><p><code>/ipayout:setup</code> can install them for you</p></div><span class="tag once">Once</span></div>
+    <div class="row"><div class="ic"><i data-lucide="chrome"></i></div><div><h4>Claude in Chrome extension</h4><p>Not needed by ipayout — useful for other tasks</p></div><span class="tag opt">Optional</span></div>
+  </div>
+
+  <h2><span class="num">1</span>Install once · about 10 minutes</h2>
+  <div class="steps">
+    <div class="step"><div class="n">1</div><h3>Add the plugin</h3><p>Claude → <b>Code</b> tab → <b>+</b> → <b>Plugins</b> → <b>Add marketplace</b>:</p><div class="in">DavitGadyan/ipayout-claude-plugin</div><p>then <b>Install</b> ipayout.</p></div>
+    <div class="step"><div class="n">2</div><h3>Enter your organization</h3><p>Azure DevOps organization:</p><div class="in">i-payout</div><p>Work mode: <b>ask</b> (or <b>deduce</b> — fully automatic; change any time with <code>/ipayout:mode</code>). Then quit Claude (right-click its icon near the clock → Quit) and open it again.</p></div>
+    <div class="step"><div class="n">3</div><h3>Run setup</h3><p>Type</p><div class="in">/ipayout:setup</div><p>It checks everything, installs what is missing and ends with <b style="color:var(--ok)">Ready</b>.</p></div>
+  </div>
+
+  <h2><span class="num">2</span>Every day</h2>
+  <div class="steps">
+    <div class="step"><div class="n">1</div><h3>Start</h3><p>Type <code>/ipayout:start</code> in the Code tab.</p></div>
+    <div class="step"><div class="n">2</div><h3>Sign in</h3><p>Your Microsoft work account, in your default browser. Only for this session.</p></div>
+    <div class="step"><div class="n">3</div><h3>Pick a ticket</h3><p>From a short list — the best one is recommended. Or <b>New ticket</b> in your own words.</p></div>
+  </div>
+
+  <h2><span class="num">3</span>What happens next</h2>
+  <div class="pipe">
+    <div class="p"><div class="t"><i data-lucide="search"></i>Research</div><span>Reads the ticket and the code; asks only critical questions.</span></div>
+    <div class="p you"><div class="t"><i data-lucide="mouse-pointer-click"></i>You approve the plan</div><span>One click; you see every assumption.</span></div>
+    <div class="p"><div class="t"><i data-lucide="code"></i>Code + tests</div><span>In a separate copy, with your repository's checks.</span></div>
+    <div class="p"><div class="t"><i data-lucide="shield-check"></i>Independent review</div><span>A second agent checks the real change.</span></div>
+    <div class="p you"><div class="t"><i data-lucide="mouse-pointer-click"></i>You approve delivery</div><span>One click: files, checks, reviewers.</span></div>
+    <div class="p done"><div class="t"><i data-lucide="git-pull-request"></i>Draft pull request</div><span>Linked to the ticket, with reviewers.</span></div>
+    <div class="p done"><div class="t"><i data-lucide="kanban"></i>Ticket → In Review</div><span>The audit record is attached.</span></div>
+    <div class="p"><div class="t"><i data-lucide="user-check"></i>A person merges</div><span>Claude never merges.</span></div>
+  </div>
+
+  <h2>Safe by design</h2>
+  <div class="grid2 safe">
+    <div class="card"><div class="ic"><i data-lucide="key-round"></i></div><div><h3>Your own sign-in</h3><p>Your Microsoft work account, only for this session. No tokens.</p></div></div>
+    <div class="card"><div class="ic"><i data-lucide="folder-lock"></i></div><div><h3>Only your project</h3><p>Limited to the project you pick and its repositories.</p></div></div>
+    <div class="card"><div class="ic"><i data-lucide="git-merge"></i></div><div><h3>Claude never merges</h3><p>Secrets, deletes and merges are blocked by the plugin.</p></div></div>
+    <div class="card"><div class="ic"><i data-lucide="badge-dollar-sign"></i></div><div><h3>Payout code: you approve</h3><p>Folders your team marks always need your explicit approval.</p></div></div>
+  </div>
+
+  <div class="foot">
+    <div class="q">Not sure what to do next?<small>Every command also ends with the next step. A step-by-step guide comes with the plugin.</small></div>
+    <div class="cmd">/ipayout:<b>help</b></div>
+  </div>
+</div>
+<script>
+  lucide.createIcons();
+  document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
+</script>
+</body>
+</html>

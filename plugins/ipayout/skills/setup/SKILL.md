@@ -41,9 +41,9 @@ software without asking first. Keep the user posted with one short line per step
    ipayout → Configure; the tenant ID or domain from the admin) and restart Claude.
 5. **Board** — `ado` `wit_query` (wiql: open items of the project, top 50): number of open tickets and how many
    have a `repo:` tag. `ado` `wit_work_item` action `get_type` for one eligible type → its states and categories;
-   WARN when no **Resolved**-category state ("ask an admin to run /ipayout:admin"). Board columns: run the check
-   of `/ipayout:admin` step 3; a state Claude uses with no column → WARN "tickets will disappear from the board
-   while Claude works on them" with the exact clicks to add the **In Progress** (and **In Review**) column.
+   Board: `ado` `work_board_columns` action `targets` (team and board as in `/ipayout:start` step 6b) → show
+   "Open → Doing (<state>) → PR (<state>) → Done"; a stage without a column → WARN "tickets will disappear from the
+   board while Claude works on them" and offer `/ipayout:board-setup` (one click).
 6. **Write access** — say plainly that permissions are enforced by Azure DevOps on every action, and that a run
    proves them before any code is written (branch creation + ticket update must succeed).
 7. **Workspace** — `status.runWorkspaces`: a temporary local copy per ticket is filled from Azure Repos through the
@@ -58,8 +58,14 @@ software without asking first. Keep the user posted with one short line per step
    Claude account, then connect it to Claude (in a terminal session: `/chrome`). It needs a Claude plan, not an API
    key. Never counts against **Ready**.
 
+9. **Work mode** — `status.workMode`. Only when it comes from the default (the user never chose): one
+   AskUserQuestion "How should Claude work on tickets?" — **Ask when needed (Recommended)**: only critical
+   questions, one click for the plan and one for the delivery / **Deduce — fully automatic**: at most 2 critical
+   questions, plan and delivery approved automatically → `factory` `mode_set` (deduce: Claude Code asks to confirm).
+   Never counts against **Ready**; `/ipayout:mode` changes it later.
+
 Finish with one table `| Check | Result | How to fix |` (Node.js, Git, organization, Azure DevOps MCP server, sign-in,
-project and repositories, board review state, Claude in Chrome — optional) and **Ready** / **Not ready**. Not ready →
+project and repositories, board review state, Claude in Chrome — optional, work mode) and **Ready** / **Not ready**. Not ready →
 end with one line: **What to do now:** <the single next action>. Ready → "Next: `/ipayout:board`".
 
 Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

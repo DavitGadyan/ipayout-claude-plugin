@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ipayout intro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+<style>
+  :root {
+    --bg: #F4F6FA; --card: #FFFFFF; --ink: #0B1424; --muted: #5B6578; --line: #E1E6EF;
+    --accent: #2457F5; --accent-soft: #E7EEFF; --ok: #0F9D58; --ok-soft: #E3F5EC; --you: #B4530A; --you-soft: #FFF1E2;
+    --mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--ink); font-family: Inter, -apple-system, "Segoe UI", sans-serif; }
+  .frame { position: relative; width: 1920px; height: 1080px; padding: 64px 120px 0; }
+  .top { display: flex; align-items: center; justify-content: space-between; height: 56px; }
+  .brand { display: flex; align-items: center; gap: 14px; font-weight: 700; font-size: 26px; letter-spacing: -.01em; }
+  .brand .mark { width: 44px; height: 44px; border-radius: 12px; background: linear-gradient(135deg, #2457F5, #6A8BFF); display: grid; place-items: center; color: #fff; font-weight: 800; font-size: 20px; }
+  .brand span { color: var(--muted); font-weight: 500; }
+  .dots { display: flex; gap: 10px; }
+  .dots i { width: 12px; height: 12px; border-radius: 50%; background: #CFD6E3; }
+  .dots i.on { background: var(--accent); width: 34px; border-radius: 6px; }
+  .eyebrow { margin-top: 40px; font-size: 26px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  h1 { margin: 12px 0 0; font-size: 66px; line-height: 1.08; letter-spacing: -.025em; font-weight: 800; max-width: 1560px; }
+  .stage { margin-top: 40px; }
+  .hide { visibility: hidden; }
+  .caption { position: absolute; left: 50%; bottom: 52px; transform: translateX(-50%); width: max-content; max-width: 1560px; background: rgba(11, 20, 36, .9); color: #fff; font-size: 33px; line-height: 1.35; font-weight: 500; padding: 18px 34px; border-radius: 18px; text-align: center; }
+  .caption code { font-family: var(--mono); font-size: .92em; color: #BFD0FF; }
+  code { font-family: var(--mono); }
+  svg.lucide { stroke-width: 2; }
+
+  /* cards */
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px; }
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: 28px; padding: 40px 40px 44px; box-shadow: 0 10px 30px rgba(11,20,36,.06); }
+  .card .ic { width: 84px; height: 84px; border-radius: 22px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); margin-bottom: 26px; }
+  .card .ic svg { width: 44px; height: 44px; }
+  .card h3 { margin: 0 0 12px; font-size: 40px; letter-spacing: -.015em; }
+  .card p { margin: 0; font-size: 29px; line-height: 1.4; color: var(--muted); }
+  .card.now { border-color: var(--accent); box-shadow: 0 14px 40px rgba(36,87,245,.16); }
+
+  /* title flow */
+  .hero { display: flex; flex-direction: column; align-items: flex-start; }
+  .hero .big { font-size: 150px; font-weight: 800; letter-spacing: -.05em; line-height: 1; margin-top: 70px; }
+  .hero .big b { color: var(--accent); }
+  .hero .sub { font-size: 46px; color: var(--muted); margin-top: 22px; font-weight: 500; max-width: 1500px; line-height: 1.25; }
+  .flow3 { display: flex; align-items: center; gap: 24px; margin-top: 66px; width: 100%; }
+  .node { flex: 1; white-space: nowrap; display: flex; align-items: center; gap: 20px; background: var(--card); border: 2px solid var(--line); border-radius: 24px; padding: 26px 30px; font-size: 31px; font-weight: 700; box-shadow: 0 10px 30px rgba(11,20,36,.06); }
+  .node .ic { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+  .node .ic svg { width: 36px; height: 36px; }
+  .arrow { color: #9AA6BC; }
+  .arrow svg { width: 52px; height: 52px; }
+
+  /* checklist */
+  .list { display: grid; gap: 14px; max-width: 1480px; }
+  .row { display: grid; grid-template-columns: 64px 1fr auto; align-items: center; gap: 26px; background: var(--card); border: 2px solid var(--line); border-radius: 20px; padding: 14px 26px; }
+  .row .ic { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+  .row .ic svg { width: 34px; height: 34px; }
+  .row h4 { margin: 0; font-size: 32px; letter-spacing: -.01em; }
+  .row p { margin: 2px 0 0; font-size: 24px; color: var(--muted); }
+  .tag { font-size: 25px; font-weight: 700; padding: 10px 20px; border-radius: 999px; white-space: nowrap; }
+  .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .tag.once { background: var(--accent-soft); color: var(--accent); }
+  .tag.opt { background: #EEF0F4; color: var(--muted); }
+  .row.now { border-color: var(--accent); }
+
+  /* install steps */
+  .steps3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; }
+  .st { background: var(--card); border: 2px solid var(--line); border-radius: 28px; padding: 30px; display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+  .st.now { border-color: var(--accent); box-shadow: 0 14px 40px rgba(36,87,245,.14); }
+  .st .n { width: 64px; height: 64px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 32px; font-weight: 800; }
+  .st h3 { margin: 0; font-size: 40px; letter-spacing: -.015em; }
+  .st .hint { font-size: 25px; color: var(--muted); line-height: 1.4; margin: 0; }
+  .mock { border: 2px solid var(--line); border-radius: 18px; background: #FAFBFD; padding: 20px; display: grid; gap: 14px; font-size: 24px; }
+  .mock .lbl { color: var(--muted); font-size: 21px; font-weight: 600; }
+  .mock .in { border: 2px solid var(--line); background: #fff; border-radius: 12px; padding: 12px 16px; font-family: var(--mono); font-size: 20px; white-space: nowrap; color: var(--ink); }
+  .mock .btn { justify-self: end; background: var(--accent); color: #fff; font-weight: 700; border-radius: 12px; padding: 12px 22px; font-size: 23px; }
+  .mock .path { font-weight: 600; font-size: 23px; }
+  .chat { display: grid; gap: 14px; }
+  .bubble { border-radius: 16px; padding: 14px 18px; font-size: 24px; line-height: 1.35; }
+  .bubble.me { justify-self: end; background: var(--accent-soft); font-family: var(--mono); font-size: 23px; }
+  .bubble.cl { background: #EEF1F6; }
+  .ready { color: var(--ok); font-weight: 800; }
+
+  /* daily: app window mock */
+  .daily { display: grid; grid-template-columns: 1.25fr 1fr; gap: 40px; align-items: start; }
+  .win { background: var(--card); border: 2px solid var(--line); border-radius: 26px; overflow: hidden; box-shadow: 0 16px 44px rgba(11,20,36,.08); }
+  .win .bar { height: 50px; background: #EEF1F6; display: flex; align-items: center; gap: 10px; padding: 0 20px; font-size: 21px; color: var(--muted); font-weight: 600; }
+  .win .bar i { width: 13px; height: 13px; border-radius: 50%; background: #CFD6E3; display: inline-block; }
+  .win .body { padding: 26px; display: grid; gap: 16px; }
+  .pick { border: 2px solid var(--line); border-radius: 16px; overflow: hidden; }
+  .pick .q { padding: 14px 20px; background: #F3F5F9; font-weight: 700; font-size: 25px; }
+  .opt { padding: 14px 20px; border-top: 2px solid #EEF1F6; display: grid; gap: 3px; }
+  .opt b { font-size: 25px; }
+  .opt span { font-size: 21px; color: var(--muted); }
+  .opt.rec { background: var(--accent-soft); }
+  .ms { background: var(--card); border: 2px solid var(--line); border-radius: 26px; padding: 34px; display: grid; gap: 20px; box-shadow: 0 16px 44px rgba(11,20,36,.08); }
+  .ms .logo { display: grid; grid-template-columns: 22px 22px; gap: 4px; }
+  .ms .logo i { width: 22px; height: 22px; display: block; }
+  .ms h4 { margin: 0; font-size: 34px; }
+  .ms .ic svg { width: 40px; height: 40px; }
+  .daily .win .body { padding: 20px 24px; gap: 12px; }
+  .daily .bubble { padding: 10px 16px; font-size: 22px; }
+  .daily .pick .q { padding: 11px 18px; font-size: 23px; }
+  .daily .opt { padding: 9px 18px; }
+  .daily .opt b { font-size: 23px; }
+  .daily .opt span { font-size: 20px; }
+  .ms .field { border-bottom: 2px solid #8A94A6; padding: 10px 2px; font-size: 25px; color: var(--muted); }
+  .ms .go { justify-self: end; border-radius: 10px; background: var(--accent); color: #fff; padding: 12px 34px; font-size: 24px; font-weight: 600; }
+  .ms .note { font-size: 22px; color: var(--muted); }
+
+  /* work pipeline */
+  .pipe { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px 26px; }
+  .p { background: var(--card); border: 2px solid var(--line); border-radius: 24px; padding: 22px 26px; display: grid; gap: 10px; min-height: 0; align-content: start; }
+  .p .ic { width: 56px; height: 56px; border-radius: 18px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+  .p .ic svg { width: 32px; height: 32px; }
+  .p h4 { margin: 0; font-size: 30px; letter-spacing: -.01em; }
+  .p p { margin: 0; font-size: 23px; color: var(--muted); line-height: 1.35; }
+  .p.you { background: var(--you-soft); border-color: #F3C58F; }
+  .p.you .ic { background: #FFE0BD; color: var(--you); }
+  .p.you h4 { color: var(--you); }
+  .p.done { background: var(--ok-soft); border-color: #A7DDBF; }
+  .p.done .ic { background: #C9EEDA; color: var(--ok); }
+
+  /* safety */
+  .safe { display: grid; grid-template-columns: repeat(2, 1fr); gap: 30px; max-width: 1560px; }
+  .safe .card { display: grid; grid-template-columns: 84px 1fr; gap: 28px; align-items: center; padding: 34px 36px; }
+  .safe .card .ic { margin: 0; background: var(--ok-soft); color: var(--ok); }
+  .safe .card h3 { font-size: 36px; margin-bottom: 6px; }
+  .safe .card p { font-size: 26px; }
+
+  /* help */
+  .help { display: flex; flex-direction: column; align-items: center; text-align: center; margin-top: 40px; }
+  .help .cmd { margin-top: 40px; font-family: var(--mono); font-size: 96px; font-weight: 600; background: var(--ink); color: #fff; padding: 34px 64px; border-radius: 30px; letter-spacing: -.02em; }
+  .help .cmd b { color: #8FB0FF; font-weight: 600; }
+  .help .more { margin-top: 48px; font-size: 32px; color: var(--muted); display: flex; gap: 46px; }
+  .help .more span { display: flex; align-items: center; gap: 12px; }
+  .help .more svg { width: 34px; height: 34px; color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="frame" id="frame"></div>
+<script>
+const P = new URLSearchParams(location.search);
+const S = Number(P.get("s") || 0), K = Number(P.get("k") || 0);
+const icon = (n) => `<i data-lucide="${n}"></i>`;
+// k = the step an element appears at; the newest step is highlighted
+const at = (k, cls = "") => `class="${cls}${K < k ? " hide" : ""}${K === k && k > 0 ? " now" : ""}"`;
+
+const scenes = [
+  // 0 title
+  () => `
+    <div class="hero">
+      <div class="big">ip<b>ayout</b></div>
+      <div class="sub">A plugin for the Claude desktop app: from an Azure Boards ticket to a tested, reviewed pull request.</div>
+      <div class="flow3">
+        <div class="node"><div class="ic">${icon("ticket")}</div>Azure Boards ticket</div>
+        <div class="arrow">${icon("arrow-right")}</div>
+        <div class="node"><div class="ic">${icon("sparkles")}</div>Claude does the work</div>
+        <div class="arrow">${icon("arrow-right")}</div>
+        <div class="node"><div class="ic">${icon("git-pull-request")}</div>Reviewed pull request</div>
+      </div>
+    </div>`,
+  // 1 why
+  () => `
+    <div class="eyebrow">Why use it</div>
+    <h1>Less routine work. You stay in charge.</h1>
+    <div class="stage cards">
+      <div ${at(0, "card")}><div class="ic">${icon("zap")}</div><h3>Claude does the routine</h3><p>Reads the ticket, finds the code, makes the change and runs the checks.</p></div>
+      <div ${at(1, "card")}><div class="ic">${icon("mouse-pointer-click")}</div><h3>You decide</h3><p>One click to approve the plan, one click to approve the delivery. A person always merges.</p></div>
+      <div ${at(2, "card")}><div class="ic">${icon("eye")}</div><h3>Everyone can see it</h3><p>Who asked, who approved and what changed — on the ticket and in the pull request.</p></div>
+    </div>`,
+  // 2 need
+  () => `
+    <div class="eyebrow">What you need</div>
+    <h1>Most of it you already have.</h1>
+    <div class="stage list">
+      <div ${at(0, "row")}><div class="ic">${icon("monitor")}</div><div><h4>Claude desktop app on Windows</h4><p>Signed in with your Claude account</p></div><span class="tag ok">✓ You have it</span></div>
+      <div ${at(0, "row")}><div class="ic">${icon("building-2")}</div><div><h4>Your Azure DevOps work account</h4><p>Organization <b>i-payout</b>, with access to your project</p></div><span class="tag ok">✓ You have it</span></div>
+      <div ${at(1, "row")}><div class="ic">${icon("download")}</div><div><h4>Node.js and Git</h4><p><code>/ipayout:setup</code> can install them for you</p></div><span class="tag once">Once</span></div>
+      <div ${at(2, "row")}><div class="ic">${icon("globe")}</div><div><h4>Your default web browser</h4><p>The Microsoft sign-in opens there — no passwords or tokens to share</p></div><span class="tag ok">✓ You have it</span></div>
+      <div ${at(2, "row")}><div class="ic">${icon("chrome")}</div><div><h4>Claude in Chrome extension</h4><p>Not needed by ipayout — useful for other tasks</p></div><span class="tag opt">Optional</span></div>
+    </div>`,
+  // 3 install
+  () => `
+    <div class="eyebrow">Install once · about 10 minutes</div>
+    <h1>Three steps in the Claude desktop app.</h1>
+    <div class="stage steps3">
+      <div ${at(0, "st")}><div class="n">1</div><h3>Add the plugin</h3>
+        <div class="mock"><div class="path">Code tab → + → Plugins → Add marketplace</div><div class="in">DavitGadyan/ipayout-claude-plugin</div><div class="btn">Install ipayout</div></div>
+        <p class="hint">Choose a work folder first, for example Documents\\ai-work.</p></div>
+      <div ${at(1, "st")}><div class="n">2</div><h3>Enter your organization</h3>
+        <div class="mock"><div class="lbl">Azure DevOps organization</div><div class="in">i-payout</div><div class="lbl">Work mode</div><div class="in">ask</div></div>
+        <p class="hint">Work mode: keep <b>ask</b>, or <b>deduce</b> for fully automatic. Then quit Claude (tray icon → Quit) and open it again.</p></div>
+      <div ${at(2, "st")}><div class="n">3</div><h3>Run setup</h3>
+        <div class="mock chat"><div class="bubble me">/ipayout:setup</div><div class="bubble cl">Node.js ✓ · Git ✓ · Azure DevOps ✓ · Sign-in ✓<br><span class="ready">✅ Ready</span></div></div>
+        <p class="hint">It checks everything and fixes what it can.</p></div>
+    </div>`,
+  // 4 daily
+  () => `
+    <div class="eyebrow">Every day</div>
+    <h1>Start, sign in, pick a ticket.</h1>
+    <div class="stage daily">
+      <div class="win"><div class="bar"><i></i><i></i><i></i>&nbsp; Claude — Code tab</div><div class="body">
+        <div class="bubble me" style="justify-self:end">/ipayout:start</div>
+        <div class="bubble cl">Opening the Microsoft sign-in in your browser…</div>
+        <div ${at(1, "bubble cl")}>✓ Signed in · project <b>Payments</b>. Pick a ticket:</div>
+        <div ${at(1, "pick")}>
+          <div class="q">Which ticket should Claude work on?</div>
+          <div class="opt rec"><b>#4821 Fix fee rounding (Recommended)</b><span>Yours · To Do · fees are 1 cent off</span></div>
+          <div class="opt"><b>#4833 Raise login timeout</b><span>Unassigned · slow banks time out</span></div>
+          <div class="opt"><b>New ticket</b><span>Describe a change in your own words</span></div>
+        </div>
+      </div></div>
+      <div class="ms">
+        <div class="ic" style="width:72px;height:72px;border-radius:20px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)">${icon("key-round")}</div>
+        <h4>Microsoft sign-in</h4>
+        <div class="field">your work account</div>
+        <div class="go">Sign in</div>
+        <div class="note">Opens in your default web browser. Only for this session.</div>
+      </div>
+    </div>`,
+  // 5 work
+  () => `
+    <div class="eyebrow">Claude does the work</div>
+    <h1>Two clicks from ticket to pull request.</h1>
+    <div class="stage pipe">
+      <div ${at(0, "p")}><div class="ic">${icon("search")}</div><h4>Research</h4><p>Reads the ticket and the code. Asks only critical questions.</p></div>
+      <div ${at(1, "p you")}><div class="ic">${icon("mouse-pointer-click")}</div><h4>You approve the plan</h4><p>One click — you see every assumption.</p></div>
+      <div ${at(1, "p")}><div class="ic">${icon("code")}</div><h4>Code + tests</h4><p>In a separate copy, with your repository's checks.</p></div>
+      <div ${at(1, "p")}><div class="ic">${icon("shield-check")}</div><h4>Independent review</h4><p>A second agent checks the real change.</p></div>
+      <div ${at(2, "p you")}><div class="ic">${icon("mouse-pointer-click")}</div><h4>You approve delivery</h4><p>One click — files, checks, reviewers.</p></div>
+      <div ${at(2, "p done")}><div class="ic">${icon("git-pull-request")}</div><h4>Draft pull request</h4><p>Linked to the ticket, with reviewers.</p></div>
+      <div ${at(2, "p done")}><div class="ic">${icon("kanban")}</div><h4>Ticket → In Review</h4><p>The audit record is attached.</p></div>
+      <div ${at(2, "p")}><div class="ic">${icon("user-check")}</div><h4>A person merges</h4><p>Claude never merges.</p></div>
+    </div>`,
+  // 6 safe
+  () => `
+    <div class="eyebrow">Safe by design</div>
+    <h1>Built for payout software.</h1>
+    <div class="stage safe">
+      <div class="card"><div class="ic">${icon("key-round")}</div><div><h3>Your own sign-in</h3><p>Your Microsoft work account, only for this session. No tokens.</p></div></div>
+      <div class="card"><div class="ic">${icon("folder-lock")}</div><div><h3>Only your project</h3><p>Limited to the project you pick and its repositories.</p></div></div>
+      <div class="card"><div class="ic">${icon("git-merge")}</div><div><h3>Claude never merges</h3><p>Secrets, deletes and merges are blocked by the plugin.</p></div></div>
+      <div class="card"><div class="ic">${icon("badge-dollar-sign")}</div><div><h3>Payout code: you approve</h3><p>Folders your team marks always need your explicit approval.</p></div></div>
+    </div>`,
+  // 7 help
+  () => `
+    <div class="help">
+      <div class="eyebrow" style="margin-top:110px">Any time</div>
+      <h1 style="text-align:center">Not sure what to do next?</h1>
+      <div class="cmd">/ipayout:<b>help</b></div>
+      <div class="more"><span>${icon("book-open")} Step-by-step guide included</span><span>${icon("message-circle-question")} Questions? Ask your administrator</span></div>
+    </div>`,
+];
+
+fetch("narration.json").then((r) => r.json()).then((n) => {
+  const cap = n[S].steps[K].caption.replace(/(\/ipayout:[a-z-]+)/g, "<code>$1</code>");
+  document.getElementById("frame").innerHTML = `
+    <div class="top"><div class="brand"><div class="mark">ip</div>ipayout <span>· plugin for Claude</span></div>
+      <div class="dots">${scenes.map((_, i) => `<i class="${i === S ? "on" : ""}"></i>`).join("")}</div></div>
+    ${scenes[S]()}
+    <div class="caption">${cap}</div>`;
+  lucide.createIcons();
+  document.fonts.ready.then(() => { document.body.dataset.ready = "1"; });
+});
+</script>
+</body>
+</html>

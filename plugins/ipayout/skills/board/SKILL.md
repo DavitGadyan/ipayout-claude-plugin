@@ -25,7 +25,9 @@ Optional repo filter: `$ARGUMENTS`. Start with "Signed in as <name> <email>" (fr
      `run_list active`).
    - **Open pull requests** — `ado` `repo_pull_request` list (each session repository, status Active, top 20):
      `!id · title · author · draft? · age`, so parallel work on the same repository is visible.
-   Mark "👁 not on the board" when `System.BoardColumn` is empty (the board has no column for that state).
+   Mark "👁 not on the board" when `System.BoardColumn` is empty (the board has no column for that state) and offer
+   `/ipayout:board-setup` (adds the missing column, one click). **In review** items whose linked PR is already
+   completed but not Done → "merged — move to Done on the board (the merge did not complete the work item)".
 3. Compact tables. Then one line when items look misplaced (e.g. many in states without a board column, or open PRs
    but still To Do): "Looks misplaced: N — `/ipayout:triage` suggests and sets the right states". **End with the
    ticket picker** (CONVENTIONS): one dropdown — recommended ticket first, two more, **New ticket** — each option a

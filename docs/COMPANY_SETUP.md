@@ -62,6 +62,11 @@ ticket type → States → **New state "In Review"**, category **Resolved** → 
 The plugin moves tickets to the first *In Progress*-category state when work starts and to the first *Resolved*
 state when the PR opens.
 
+**Automatic:** `/ipayout:board-setup` reads the team board and adds a missing **Doing** or **PR** column with one
+click (Team or Project Administrator; existing columns never change). It runs inside Microsoft's Azure DevOps MCP
+server with the user's own sign-in (`IPAYOUT_ADO_BOARDS=off` turns it off). The board then decides the states: Doing
+→ work starts, PR → pull request opened, the last column → merged.
+
 **Every one of those states needs a column on the team's board**, or the card disappears while Claude works on it
 (a board with only *Open* and *Done* hides it). Boards → Boards → the team's board → gear icon (Board settings) →
 Columns → **+ Add column** "In Progress", mapped to the in-progress state (for example *Doing*, *Active* or
@@ -79,7 +84,7 @@ In the repository's `.ipayout.json`:
 ```json
 { "sensitive": { "paths": ["src/Payouts/"], "reviewers": ["payout-lead@company.com"], "label": "payout-code" } }
 ```
-Then Claude always asks before planning and before delivering changes there (also in auto mode), the critic and the
+Then Claude always asks before planning and before delivering changes there (in every work mode), the critic and the
 reviewer check money, idempotency and ledger rules strictly, and the draft PR gets the label and those reviewers
 (the plugin refuses the PR without the label). To make **two approvals mandatory**, add a branch policy on the
 default branch: Repos → Branches → … → Branch policies → **Automatically included reviewers** → the payout group,
@@ -112,8 +117,11 @@ without a PR.
 - `review.max_fix_cycles` (3), `protected_branches`, `branch_prefix`, `eligible.work_item_types`,
   `triage` limits, `checks` timeouts, `workspace.max_files` (a repository can raise it with `.ipayout.json`
   `maxFiles`), change records.
-- Approvals are one Claude Code prompt each; each user may choose approval mode `auto` (no plan/delivery prompts),
-  which never skips payout code, triage, new tickets or lifting a review block.
+- Approvals are one Claude Code prompt each. Each user chooses a **work mode** with `/ipayout:mode`: `ask` (default)
+  or `deduce` (fully automatic: at most 2 critical questions, plan and delivery approved automatically, decisions
+  listed in the PR). The plugin option "Work mode" sets the default (`ask`, `deduce`, or the legacy `auto`). No mode
+  skips payout code, a critic block, triage, new tickets or lifting a review block, and switching to deduce is always
+  the user's own click.
 
 ## 10. Large companies on Windows — IT checklist
 - **Software:** Node.js 20+ and Git on every developer PC (winget, Intune or SCCM).

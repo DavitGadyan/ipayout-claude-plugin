@@ -308,5 +308,6 @@ test("sign-in on Windows: the account pop-up is skipped, so Microsoft's server o
   assert.match(r.stdout, /OTHER-OK/, "everything else loads normally");
   const src = readFileSync(fileURLToPath(new URL("../scripts/ado-mcp.mjs", import.meta.url)), "utf8");
   assert.match(src, /IPAYOUT_ADO_BROKER \|\| \(isWin \? "off" : "on"\)/, "off by default on Windows only");
-  assert.match(src, /--import=\$\{hook\}/);
+  assert.match(src, /if \(broker === "off"\) preloads\.push\(preload\("no-broker\.mjs"\)\)/);
+  assert.match(src, /--import=\$\{pathToFileURL\(/);
 });

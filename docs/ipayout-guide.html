@@ -39,7 +39,7 @@
 
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 24px; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } details.part > summary::after { transition: none; } }
 body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.62 var(--f-body); -webkit-font-smoothing: antialiased; }
 a { color: var(--accent); text-underline-offset: 2px; }
 a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
@@ -75,10 +75,37 @@ h1 { font: 800 clamp(30px, 4.4vw, 46px)/1.08 var(--f-display); letter-spacing: -
 .toc > nav > ol > li { counter-increment: toc; }
 .toc a { display: block; text-decoration: none; color: var(--muted); padding: 6px 12px; border-left: 2px solid var(--line-soft); line-height: 1.35; }
 .toc > nav > ol > li > a::before { content: counter(toc) ". "; font-variant-numeric: tabular-nums; color: var(--muted); opacity: .75; }
-.toc ol ol a { padding-left: 28px; font-size: 13.5px; }
+.toc ol ol a { padding: 3px 12px 3px 30px; font-size: 13.5px; }
 .toc a:hover { color: var(--fg); border-left-color: var(--line); }
 .toc a.active { color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
+.toc > nav > ol > li > ol { display: none; }
+.toc > nav > ol > li.expanded > ol { display: block; }
+.toc > nav > ol > li.has-sub > a { position: relative; padding-right: 30px; }
+.toc > nav > ol > li.has-sub > a::after { content: ""; position: absolute; right: 12px; top: 50%; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; opacity: .6; transform: translateY(-65%) rotate(-45deg); transition: transform .15s; }
+.toc > nav > ol > li.expanded > a::after { transform: translateY(-75%) rotate(45deg); }
 .toc-mobile { display: none; }
+/* collapsible parts: each section shows its parts closed; one click opens one, "Open all parts" opens all */
+.parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 12px; }
+details.part { min-width: 0; }
+details.part { border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
+details.part > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 12px 16px; font-weight: 600; border-radius: var(--radius); }
+details.part > summary::-webkit-details-marker { display: none; }
+details.part > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-left: 8px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s ease; }
+details.part[open] > summary::after { transform: rotate(45deg); }
+details.part > summary:not(:has(.hint))::after { margin-left: auto; }
+details.part > summary:hover { background: var(--surface-2); }
+details.part > summary .hint { margin-left: auto; font-weight: 400; font-size: 14px; color: var(--muted); text-align: right; }
+details.part > summary .step-n { flex: none; width: 24px; height: 24px; border-radius: 50%; display: inline-grid; place-items: center; background: var(--accent-soft); color: var(--accent); font: 700 13px/1 var(--f-body); }
+details.part > .body { padding: 0 16px 14px; min-width: 0; }
+details.part > .body > :first-child { margin-top: 0; }
+details.part > .body > :last-child { margin-bottom: 0; }
+details.part .table-wrap { margin: 4px 0 0; }
+.parts-bar { display: flex; justify-content: flex-end; margin: 0 0 8px; }
+.parts-bar button { border: 1px solid var(--line); background: var(--surface); color: var(--accent); font: 600 14px/1 var(--f-body); padding: 9px 14px; border-radius: 8px; cursor: pointer; }
+.parts-bar button:hover { background: var(--surface-2); }
+ul.need { display: grid; gap: 6px; padding-left: 20px; margin: 12px 0 0; }
+table.os td:first-child { white-space: nowrap; }
+@media (max-width: 640px) { details.part > summary .hint { display: none; } }
 
 main { min-width: 0; }
 section { margin: 0 0 56px; }
@@ -207,8 +234,6 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 .journey { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 18px 0 12px; padding: 0; list-style: none; counter-reset: j; }
 .journey li { counter-increment: j; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
 .journey li::before { content: counter(j); display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--surface-2); color: var(--muted); font: 700 12px/1 var(--f-mono); margin-bottom: 6px; }
-.journey li.you { border-color: var(--accent); background: var(--accent-soft); }
-.journey li.you::before { background: var(--accent); color: var(--accent-ink); }
 .journey b { display: block; font: 700 14px/1.3 var(--f-display); }
 .journey span { color: var(--muted); font-size: 13px; }
 .side { font-size: 14px; color: var(--muted); }
@@ -234,24 +259,14 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 
 <header class="top">
   <div class="top-inner">
-    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.10.0</span></div>
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.11.0</span></div>
     <h1>Install and use guide</h1>
-    <p class="lead">ipayout turns an Azure Boards ticket into a tested, independently reviewed <strong>draft pull request</strong> with Claude. You approve the plan and the delivery; a person always merges.</p>
+    <p class="lead">Pick an Azure Boards ticket. Claude plans, codes, tests and opens a reviewed <strong>draft pull request</strong>. You approve; a person merges.</p>
     <ul class="facts">
       <li>Windows, macOS and Linux</li>
-      <li>Claude desktop app, terminal or VS Code</li>
-      <li>About 10 minutes, once per computer</li>
+      <li>About 10 minutes, once</li>
       <li>Your own Microsoft sign-in — no tokens</li>
     </ul>
-    <div class="os-bar">
-      <span class="os-label" id="os-label">Show the steps for</span>
-      <div class="seg" role="tablist" aria-labelledby="os-label">
-        <button type="button" role="tab" data-os="win" aria-selected="false">Windows</button>
-        <button type="button" role="tab" data-os="mac" aria-selected="false">macOS</button>
-        <button type="button" role="tab" data-os="linux" aria-selected="false">Linux</button>
-      </div>
-      <span class="os-hint" id="os-hint" aria-live="polite"></span>
-    </div>
   </div>
 </header>
 
@@ -260,34 +275,25 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
     <div class="toc-title">Contents</div>
     <nav>
       <ol>
-        <li><a href="#overview">How it works</a>
-          <ol><li><a href="#journey">The flow at a glance</a></li></ol>
-        </li>
+        <li><a href="#overview">How it works</a></li>
         <li><a href="#requirements">What you need</a></li>
         <li><a href="#install">Install</a>
-          <ol>
-            <li><a href="#step-tools">Install Node.js and Git</a></li>
-            <li><a href="#step-restart">Restart Claude</a></li>
-            <li><a href="#step-plugin">Add the plugin</a></li>
-            <li><a href="#step-settings">Enter the settings</a></li>
-            <li><a href="#step-setup">Run /ipayout:setup</a></li>
-          </ol>
-        </li>
-        <li><a href="#session">Every session</a></li>
-        <li><a href="#commands">Commands</a></li>
-        <li><a href="#write-ticket">Write a good ticket</a>
-          <ol><li><a href="#acceptance">Acceptance criteria</a></li><li><a href="#new-ticket">New tickets with /ipayout:new</a></li></ol>
-        </li>
-        <li><a href="#ticket">Working on a ticket</a>
-          <ol><li><a href="#ask-author">Open questions: only critical ones asked</a></li></ol>
-        </li>
-        <li><a href="#more">Review comments, runs, history</a></li>
-        <li><a href="#repo">Repository setup</a></li>
-        <li><a href="#admin">Company setup (admins)</a></li>
-        <li><a href="#chrome">Optional: Claude in Chrome</a></li>
+          <ol><li><a href="#step-tools">Node.js and Git</a></li><li><a href="#step-plugin">Add the plugin</a></li><li><a href="#step-settings">Two settings</a></li><li><a href="#step-setup">Run setup</a></li></ol></li>
+        <li><a href="#session">Every day</a>
+          <ol><li><a href="#day-start">Start and sign in</a></li><li><a href="#day-pick">Pick a ticket</a></li><li><a href="#day-allow">Click Allow twice</a></li></ol></li>
+        <li><a href="#commands">Commands</a>
+          <ol><li><a href="#cmd-daily">Every day</a></li><li><a href="#cmd-board">Board</a></li><li><a href="#cmd-more">Reviews and runs</a></li><li><a href="#cmd-settings">Setup and settings</a></li></ol></li>
+        <li><a href="#board">Your board</a>
+          <ol><li><a href="#board-moves">When tickets move</a></li><li><a href="#board-missing">Missing columns</a></li></ol></li>
+        <li><a href="#work-mode">Work mode</a>
+          <ol><li><a href="#mode-table">ask or deduce</a></li><li><a href="#mode-always">Always yours</a></li></ol></li>
+        <li><a href="#write-ticket">Good tickets</a>
+          <ol><li><a href="#ticket-parts">What to write</a></li><li><a href="#ticket-new">/ipayout:new and template</a></li></ol></li>
         <li><a href="#trouble">Troubleshooting</a></li>
-        <li><a href="#update">Update and remove</a></li>
-        <li><a href="#data">Data rules</a></li>
+        <li><a href="#admin">For admins</a>
+          <ol><li><a href="#admin-list">Checklist</a></li><li><a href="#admin-json">.ipayout.json</a></li><li><a href="#admin-managed">Install for everyone</a></li></ol></li>
+        <li><a href="#update">Update and data</a>
+          <ol><li><a href="#update-how">Update and remove</a></li><li><a href="#data-rule">Sensitive data</a></li></ol></li>
       </ol>
     </nav>
   </aside>
@@ -299,460 +305,241 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
         <li><a href="#overview">How it works</a></li>
         <li><a href="#requirements">What you need</a></li>
         <li><a href="#install">Install</a></li>
-        <li><a href="#session">Every session</a></li>
+        <li><a href="#session">Every day</a></li>
         <li><a href="#commands">Commands</a></li>
-        <li><a href="#write-ticket">Write a good ticket</a></li>
-        <li><a href="#ticket">Working on a ticket</a></li>
-        <li><a href="#more">Review comments, runs, history</a></li>
-        <li><a href="#repo">Repository setup</a></li>
-        <li><a href="#admin">Company setup (admins)</a></li>
-        <li><a href="#chrome">Optional: Claude in Chrome</a></li>
+        <li><a href="#board">Your board</a></li>
+        <li><a href="#work-mode">Work mode</a></li>
+        <li><a href="#write-ticket">Good tickets</a></li>
         <li><a href="#trouble">Troubleshooting</a></li>
-        <li><a href="#update">Update and remove</a></li>
-        <li><a href="#data">Data rules</a></li>
+        <li><a href="#admin">For admins</a></li>
+        <li><a href="#update">Update and data</a></li>
       </ol>
     </details>
+    <div class="parts-bar"><button type="button" id="parts-all" aria-pressed="false">Open all parts</button></div>
 
     <!-- 1 -->
     <section id="overview">
       <h2><span class="num">01</span>How it works</h2>
-      <p class="sub">Pick a ticket on your Azure Board. Claude reads it, asks you about anything unclear, plans, codes, runs the checks and opens a draft pull request linked to the ticket.</p>
-      <div class="cards">
-        <div class="card"><h4>Your own sign-in</h4><p>Everything in Azure DevOps goes through Microsoft's Azure DevOps MCP server as you. The sign-in lasts for one session.</p></div>
-        <div class="card"><h4>You decide twice</h4><p>You approve the plan before any change and the delivery before anything is committed. A critic challenges both.</p></div>
-        <div class="card"><h4>Strict limits</h4><p>One project, your repositories, the folders the repository allows, the ticket you approved. No merging, voting or deleting.</p></div>
-        <div class="card"><h4>Proof, not claims</h4><p>Ticket states, commits and the pull request are recorded from Azure DevOps's own answers, with an audit trail.</p></div>
-      </div>
-      <h3 id="journey">The flow at a glance</h3>
-      <ol class="journey">
-        <li><b>Install once</b><span>Node.js, Git, the plugin, <code>/ipayout:setup</code></span></li>
-        <li><b><code>/ipayout:start</code></b><span>Microsoft sign-in, pick the project</span></li>
-        <li class="you"><b>Pick a ticket</b><span>Dropdown, recommended first — one click</span></li>
-        <li class="you"><b>Approve the plan</b><span>One click in Claude Code's prompt</span></li>
-        <li><b>Claude builds</b><span>Code, your repo's checks, independent review</span></li>
-        <li class="you"><b>Approve delivery</b><span>One click — files, checks, review, reviewers</span></li>
-        <li><b>Draft pull request</b><span>Ticket → In Review, audit record attached</span></li>
-        <li><b>A person merges</b><span>Claude never merges</span></li>
+      <ol class="journey" id="journey">
+        <li><b><code>/ipayout:start</code></b><span>Sign in, pick the project</span></li>
+        <li><b>Pick a ticket</b><span>One click — best one first</span></li>
+        <li><b>Claude researches</b><span>Asks only critical questions</span></li>
+        <li><b>Approve the plan</b><span>One click</span></li>
+        <li><b>Claude builds</b><span>Code, tests, independent review</span></li>
+        <li><b>Approve delivery</b><span>One click → draft pull request</span></li>
+        <li><b>Ticket → PR</b><span>Moves on your board by itself</span></li>
+        <li><b>A person merges</b><span>Ticket → Done</span></li>
       </ol>
-      <p class="side">Any time: <code>/ipayout:pr-fix</code> review comments or a failed build · <code>/ipayout:new</code> no ticket yet · <code>/ipayout:triage</code> board looks wrong · <code>/ipayout:runs</code> after an interruption · <code>/ipayout:history</code> who changed what · <code>/ipayout:help</code> what to do next. Blue = you decide.</p>
+      <p class="side" id="limits">You decide in steps 2, 4 and 6. Claude never merges, deletes or touches other projects.</p>
     </section>
 
     <!-- 2 -->
     <section id="requirements">
       <h2><span class="num">02</span>What you need</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Item</th><th>Needed?</th><th>Notes</th></tr></thead>
-          <tbody>
-            <tr><td>Claude — desktop app, terminal or VS Code</td><td class="yes">Yes</td><td>Claude Code 2.1.119 or later (keep it updated). The desktop app (Code tab) exists for Windows and macOS. On Linux use Claude Code in a terminal or VS Code.</td></tr>
-            <tr><td>Node.js 20 or later</td><td class="yes">Yes</td><td>Runs the plugin and Microsoft's Azure DevOps connection.</td></tr>
-            <tr><td>Git</td><td class="yes">Yes</td><td>Used only on your computer, for comparing changes.</td></tr>
-            <tr><td>A web browser on the same computer</td><td class="yes">Yes</td><td>For the Microsoft sign-in. Remote (SSH) and desktop-less computers are not supported.</td></tr>
-            <tr><td>Azure DevOps work account</td><td class="yes">Yes</td><td>Your company's organization, connected to Microsoft Entra ID, with access to your project.</td></tr>
-            <tr><td>Administrator rights</td><td>Only to install</td><td>Needed for Node.js and Git. Or ask IT to install them.</td></tr>
-            <tr><td>Access token (PAT), git sign-in</td><td class="no">No</td><td>You sign in with your work account in the browser.</td></tr>
-            <tr><td>Claude in Chrome extension</td><td class="no">Optional</td><td>ipayout does not use it.</td></tr>
-          </tbody>
-        </table>
-      </div>
+      <ul class="need">
+        <li><strong>Claude desktop app</strong> (or Claude Code in a terminal / VS Code), kept up to date.</li>
+        <li><strong>Azure DevOps work account</strong> with access to your project.</li>
+        <li><strong>Node.js and Git</strong> — <code>/ipayout:setup</code> can install them.</li>
+        <li><strong>Your default web browser</strong> — the Microsoft sign-in opens there. No passwords or tokens.</li>
+      </ul>
     </section>
 
     <!-- 3 -->
     <section id="install">
       <h2><span class="num">03</span>Install</h2>
-      <p class="sub">Once per computer. Choose your system at the top of the page to see only its steps.</p>
-
-      <ol class="steps">
-        <li class="step" id="step-tools">
-          <h3>Install Node.js and Git</h3>
-          <div class="note tip"><strong>Prefer not to type commands?</strong><p>Go to step 3. In step 5, <code>/ipayout:setup</code> offers to install them for you on Windows and macOS, and shows the exact commands on Linux.</p></div>
-
-          <div class="os-block" data-os-only="win">
-            <span class="os-tag">Windows</span>
-            <p>Open <strong>PowerShell</strong> and run both commands. Approve each Windows prompt.</p>
-            <div class="code"><div class="code-head"><span>PowerShell</span><button class="copy" type="button">Copy</button></div><pre><code>winget install --id OpenJS.NodeJS.LTS --exact --source winget
-winget install --id Git.Git --exact --source winget</code></pre></div>
-          </div>
-
-          <div class="os-block" data-os-only="mac">
-            <span class="os-tag">macOS</span>
-            <p>Open <strong>Terminal</strong> and run:</p>
-            <div class="code"><div class="code-head"><span>Terminal</span><button class="copy" type="button">Copy</button></div><pre><code>brew install node git</code></pre></div>
-            <p>No Homebrew? Install the macOS package from <a href="https://nodejs.org">nodejs.org</a>, then run <code>xcode-select --install</code> for Git.</p>
-          </div>
-
-          <div class="os-block" data-os-only="linux">
-            <span class="os-tag">Linux</span>
-            <p>Open a terminal. <strong>Debian / Ubuntu</strong> (the distribution's own Node.js is often older than 20, so this uses the NodeSource package):</p>
-            <div class="code"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>sudo apt-get install -y git
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - &amp;&amp; sudo apt-get install -y nodejs</code></pre></div>
-            <p><strong>Fedora / RHEL:</strong></p>
-            <div class="code"><div class="code-head"><span>bash</span><button class="copy" type="button">Copy</button></div><pre><code>sudo dnf install -y git nodejs</code></pre></div>
-          </div>
-
-          <p>Check that both work. <code>node --version</code> must show <strong>v20</strong> or later.</p>
-          <div class="code"><div class="code-head"><span>any system</span><button class="copy" type="button">Copy</button></div><pre><code>node --version
-git --version</code></pre></div>
-        </li>
-
-        <li class="step" id="step-restart">
-          <h3>Restart Claude</h3>
-          <p>Claude only finds newly installed programs after a full restart.</p>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>You use</th><th>Restart</th></tr></thead>
+      <p class="sub">Once per computer, about 10 minutes. Same steps on Windows, macOS and Linux.</p>
+      <div class="parts">
+        <details class="part" id="step-tools"><summary><span class="step-n">1</span>Node.js and Git<span class="hint">or let setup do it</span></summary>
+          <div class="body">
+            <p>Skip this if you like — step 4 offers to install them. Otherwise run one line:</p>
+            <div class="table-wrap"><table class="os">
               <tbody>
-                <tr data-os-row="win"><td>Desktop app on Windows</td><td>Right-click the Claude icon near the clock → <strong>Quit</strong>, then open Claude again. Closing the window is not enough.</td></tr>
-                <tr data-os-row="mac"><td>Desktop app on macOS</td><td>Press <kbd>Cmd</kbd>+<kbd>Q</kbd>, then open Claude again.</td></tr>
-                <tr data-os-row="win mac linux"><td>Terminal</td><td>Type <code>/exit</code>, open a <strong>new</strong> terminal, run <code>claude</code>.</td></tr>
-                <tr data-os-row="win mac linux"><td>VS Code</td><td>Quit and reopen VS Code.</td></tr>
+                <tr><td>Windows (PowerShell)</td><td><code>winget install --id OpenJS.NodeJS.LTS -e; winget install --id Git.Git -e</code></td></tr>
+                <tr><td>macOS (Terminal)</td><td><code>brew install node git</code></td></tr>
+                <tr><td>Linux (Ubuntu)</td><td><code>sudo apt-get install -y nodejs git</code> (Node.js 20+; else nodejs.org)</td></tr>
               </tbody>
-            </table>
+            </table></div>
           </div>
-        </li>
-
-        <li class="step" id="step-plugin">
-          <h3>Add the plugin</h3>
-          <p><strong>Desktop app:</strong> open the <strong>Code</strong> tab, choose a work folder (for example <code>Documents/ai-work</code>), then <strong>+</strong> → <strong>Plugins</strong> → <strong>Add marketplace</strong> → enter <code>DavitGadyan/ipayout-claude-plugin</code> → install <strong>ipayout</strong>.</p>
-          <p><strong>Terminal or VS Code:</strong> type these two commands in Claude.</p>
-          <div class="code"><div class="code-head"><span>Claude prompt</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin marketplace add DavitGadyan/ipayout-claude-plugin
+        </details>
+        <details class="part" id="step-plugin"><summary><span class="step-n">2</span>Add the plugin<span class="hint">Plugins → Add marketplace</span></summary>
+          <div class="body">
+            <p>Claude → <strong>Code</strong> tab → <strong>+</strong> → <strong>Plugins</strong> → <strong>Add marketplace</strong> → <code>DavitGadyan/ipayout-claude-plugin</code> → <strong>Install</strong>.</p>
+            <p>In a terminal instead:</p>
+            <div class="code"><div class="code-head"><span>Claude prompt</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin marketplace add DavitGadyan/ipayout-claude-plugin
 /plugin install ipayout@ipayout-tools</code></pre></div>
-          <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude — Code tab · Plugins</span></div>
-            <div class="shot-body">
-              <div class="dlg"><h5>Add marketplace</h5>
-                <div class="field">GitHub repository<div class="input">DavitGadyan/ipayout-claude-plugin</div></div>
-                <div class="btns"><span class="btn">Cancel</span><span class="btn primary">Add</span></div>
-              </div>
-              <div class="dlg"><h5>ipayout <span style="font-weight:500;color:var(--muted)">· ipayout-tools</span></h5>
-                <span style="color:var(--muted);font-size:13px">Azure Boards ticket → tested, reviewed draft pull request in Azure Repos</span>
-                <div class="btns"><span class="btn primary">Install</span></div>
-              </div>
-            </div>
-          </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-        </li>
-
-        <li class="step" id="step-settings">
-          <h3>Enter the two settings</h3>
-          <div class="table-wrap">
-            <table>
-              <thead><tr><th>Setting</th><th>Enter</th></tr></thead>
-              <tbody>
-                <tr><td>Azure DevOps organization</td><td>The part after <code>dev.azure.com/</code> in your Azure DevOps address. Your admin can tell you.</td></tr>
-                <tr><td>Approval mode</td><td>Keep <code>ask</code>: one click before coding and one before delivering, in Claude Code's own prompt.</td></tr>
-                <tr><td>Microsoft Entra tenant (optional)</td><td>Leave empty. Only if the sign-in picks the wrong company (guests, several tenants): the tenant your admin gives you.</td></tr>
-              </tbody>
-            </table>
           </div>
-          <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>ipayout — settings</span></div>
-            <div class="shot-body"><div class="dlg">
-              <div class="field">Azure DevOps organization<div class="input">your-company</div></div>
-              <div class="field">Approval mode<div class="input">ask</div></div>
-              <div class="field">Microsoft Entra tenant (optional)<div class="input">&nbsp;</div></div>
-              <div class="btns"><span class="btn primary">Save</span></div>
-            </div></div>
-          </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-          <p>Then restart Claude again (step 2). To change the settings later: desktop app <strong>Plugins → ipayout → Configure</strong>; terminal <code>/plugin</code> → ipayout.</p>
-        </li>
-
-        <li class="step" id="step-setup">
-          <h3>Run <code>/ipayout:setup</code></h3>
-          <p>Type it in Claude. It checks everything and fixes what it can:</p>
-          <ul>
-            <li>Node.js and Git — offers to install them if missing</li>
-            <li>the organization setting</li>
-            <li>Microsoft's Azure DevOps MCP server — downloads it</li>
-            <li>your Microsoft sign-in, projects and repositories</li>
-            <li>the board's review state, and whether Claude in Chrome is connected (optional)</li>
-          </ul>
-          <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude — Code tab</span></div>
-            <div class="shot-body">
-              <div class="msg user">/ipayout:setup</div>
-              <div class="msg claude">
-                <table class="mini"><tbody>
-                  <tr><td>✅ Node.js</td><td>v24.x</td></tr>
-                  <tr><td>✅ Git</td><td>2.5x</td></tr>
-                  <tr><td>✅ Azure DevOps MCP server</td><td>downloaded</td></tr>
-                  <tr><td>✅ Sign-in</td><td>alex@example.com</td></tr>
-                  <tr><td>✅ Project</td><td>Payments · 3 repositories</td></tr>
-                  <tr><td>⚠ Board</td><td>no column for “Development” — add “In Progress”</td></tr>
-                </tbody></table>
-                <strong>Ready.</strong> Next: pick a ticket with <code>/ipayout:start</code>.
-                <span class="hint">Not sure what to do next? Type <code>/ipayout:help</code>.</span>
-              </div>
-            </div>
-          </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-          <div class="note ok"><strong>Done when you see “Ready”.</strong><p>Otherwise it ends with the one thing to do next.</p></div>
-        </li>
-      </ol>
+        </details>
+        <details class="part" id="step-settings"><summary><span class="step-n">3</span>Two settings<span class="hint">organization, work mode</span></summary>
+          <div class="body">
+            <ul>
+              <li><strong>Azure DevOps organization</strong>: the part after <code>dev.azure.com/</code> — for i-payout: <code>i-payout</code>.</li>
+              <li><strong>Work mode</strong>: keep <code>ask</code>.</li>
+            </ul>
+            <p>Then quit Claude fully and open it again (Windows: right-click its icon near the clock → Quit; macOS: Cmd+Q).</p>
+          </div>
+        </details>
+        <details class="part" id="step-setup"><summary><span class="step-n">4</span>Run <code>/ipayout:setup</code><span class="hint">wait for Ready</span></summary>
+          <div class="body"><p>Type it in Claude. It checks and fixes everything, and ends with <strong>Ready</strong>.</p></div>
+        </details>
+      </div>
     </section>
 
     <!-- 4 -->
     <section id="session">
-      <h2><span class="num">04</span>Every session</h2>
-      <ol class="steps">
-        <li class="step"><h3>Type <code>/ipayout:start</code></h3><p>This connects Claude to Azure DevOps for this session.</p></li>
-        <li class="step"><h3>Sign in with your work account</h3><p>A Microsoft sign-in opens in your browser (if it does not come to the front, check the taskbar or Dock). Being signed in to Azure DevOps in your browser is not enough — this sign-in is for Claude. It lasts for this session only and ends when you close it.</p></li>
-        <li class="step"><h3>Pick your project</h3><p>You only see projects you have access to. Every later step is limited to that project and its repositories.</p></li>
-        <li class="step"><h3>Pick a ticket</h3><p>A dropdown follows: the recommended ticket first, two more and <strong>New ticket</strong> — each with a short title of what it is about. One click starts the work. <code>/ipayout:board</code> shows everything and ends with the same dropdown.</p>
-          <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude — Code tab</span></div>
-            <div class="shot-body">
-              <div class="msg user">/ipayout:start</div>
-              <div class="msg claude">Signed in as <strong>Alex Developer</strong> (alex@example.com) · project <strong>Payments</strong> · repositories payments-api, portal, docs.</div>
-              <div class="pick">
-                <div class="q">Which ticket should Claude implement?</div>
-                <div class="opt rec"><b>#4821 Fix fee rounding (Recommended)</b><span>Payout fees round down instead of half-up · To Do · yours</span></div>
-                <div class="opt"><b>#4830 Add CSV export</b><span>Export the payout report as CSV · To Do · unassigned</span></div>
-                <div class="opt"><b>#4833 Login timeout error</b><span>Merchant login fails after 30 s · QA Testing · unassigned · 👁 not on the board</span></div>
-                <div class="opt"><b>New ticket</b><span>Describe a change; Claude creates the work item and implements it</span></div>
-              </div>
-            </div>
-          </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-        </li>
-      </ol>
+      <h2><span class="num">04</span>Every day</h2>
+      <p class="sub">Three steps per ticket.</p>
+      <div class="parts">
+        <details class="part" id="day-start"><summary><span class="step-n">1</span>Type <code>/ipayout:start</code></summary>
+          <div class="body"><p>Sign in with your work account in the browser (only for this session) and pick the project.</p></div>
+        </details>
+        <details class="part" id="day-pick"><summary><span class="step-n">2</span>Pick a ticket</summary>
+          <div class="body"><p>From a short list, best one first — or <strong>New ticket</strong> in your own words.</p></div>
+        </details>
+        <details class="part" id="day-allow"><summary><span class="step-n">3</span>Click Allow twice</summary>
+          <div class="body"><p>Once for the plan, once for the delivery. Not sure what's next? Type <code>/ipayout:help</code>.</p></div>
+        </details>
+      </div>
     </section>
 
     <!-- 5 -->
     <section id="commands">
       <h2><span class="num">05</span>Commands</h2>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Command</th><th>What it does</th><th>When to use it</th></tr></thead>
-          <tbody>
-            <tr><td><code>/ipayout:setup</code></td><td>Installs and checks everything: Node.js, Git, the Azure DevOps connection, your sign-in, the board.</td><td>First time, or when something does not work.</td></tr>
-            <tr><td><code>/ipayout:start</code></td><td>Signs you in, picks the project, then offers your best tickets in a dropdown.</td><td>Start of every session.</td></tr>
-            <tr><td><code>/ipayout:board</code></td><td>Your tickets, unassigned ones (also Tasks and items the board hides), open PRs, stale claims — then the ticket dropdown.</td><td>To see the whole picture.</td></tr>
-            <tr><td><code>/ipayout:ticket 123</code></td><td>Takes one ticket to a tested, reviewed draft pull request. Without a number: the ticket dropdown.</td><td>To work on a ticket.</td></tr>
-            <tr><td><code>/ipayout:new &lt;change&gt;</code></td><td>Creates a work item from your words in the <a href="#write-ticket">ticket format</a> (writes the parts itself, asks only critical values, you approve the draft with one click), then implements it.</td><td>When there is no ticket yet.</td></tr>
-            <tr><td><code>/ipayout:pr-fix &lt;repo&gt; &lt;pr&gt;</code></td><td>Acts on review comments and on a failed build of a pull request, on the same branch.</td><td>After reviewers commented or the build failed.</td></tr>
-            <tr><td><code>/ipayout:triage</code></td><td>Suggests the right state for every open work item; sets the ones you approve (never Done/Closed).</td><td>When the board looks wrong.</td></tr>
-            <tr><td><code>/ipayout:runs</code></td><td>Shows, resumes, cancels or unblocks unfinished work; <code>cleanup</code> frees disk space.</td><td>After an interruption or a restart.</td></tr>
-            <tr><td><code>/ipayout:history</code></td><td>Every delivered request in the project, by requester, read from Azure Repos. CSV or Markdown.</td><td>To see who changed what, and why.</td></tr>
-            <tr><td><code>/ipayout:admin</code></td><td>Company setup checklist: sign-in approval, board states and columns, repository rules, payout code.</td><td>Admins, once per company or repository.</td></tr>
-            <tr><td><code>/ipayout:help</code></td><td>Looks at where you are and recommends the next step, one click to run it.</td><td>Any time you are not sure.</td></tr>
-          </tbody>
-        </table>
+      <p class="sub">Every command ends with the next step, so you rarely need this list.</p>
+      <div class="parts">
+        <details class="part" id="cmd-daily"><summary>Every day<span class="hint">start, ticket, new, help</span></summary>
+          <div class="body"><div class="table-wrap"><table><tbody>
+            <tr><td><code>/ipayout:start</code></td><td>Sign in, pick the project and a ticket.</td></tr>
+            <tr><td><code>/ipayout:ticket 123</code></td><td>Ticket → tested, reviewed draft pull request.</td></tr>
+            <tr><td><code>/ipayout:new &lt;change&gt;</code></td><td>Create a ticket from your words, then build it.</td></tr>
+            <tr><td><code>/ipayout:help</code></td><td>What to do next.</td></tr>
+          </tbody></table></div></div>
+        </details>
+        <details class="part" id="cmd-board"><summary>Board<span class="hint">board, board-setup, triage</span></summary>
+          <div class="body"><div class="table-wrap"><table><tbody>
+            <tr><td><code>/ipayout:board</code></td><td>What needs attention: your tickets, open pull requests.</td></tr>
+            <tr><td><code>/ipayout:board-setup</code></td><td>Add a missing Doing or PR column.</td></tr>
+            <tr><td><code>/ipayout:triage</code></td><td>Fix ticket states that look wrong.</td></tr>
+          </tbody></table></div></div>
+        </details>
+        <details class="part" id="cmd-more"><summary>Reviews and runs<span class="hint">pr-fix, runs, history</span></summary>
+          <div class="body"><div class="table-wrap"><table><tbody>
+            <tr><td><code>/ipayout:pr-fix &lt;repo&gt; &lt;pr&gt;</code></td><td>Act on review comments or a failed build.</td></tr>
+            <tr><td><code>/ipayout:runs</code></td><td>Resume or cancel unfinished work.</td></tr>
+            <tr><td><code>/ipayout:history</code></td><td>Who changed what, and why.</td></tr>
+          </tbody></table></div></div>
+        </details>
+        <details class="part" id="cmd-settings"><summary>Setup and settings<span class="hint">setup, mode, admin</span></summary>
+          <div class="body"><div class="table-wrap"><table><tbody>
+            <tr><td><code>/ipayout:setup</code></td><td>Install and check everything.</td></tr>
+            <tr><td><code>/ipayout:mode</code></td><td>ask (default) or deduce — how much Claude asks.</td></tr>
+            <tr><td><code>/ipayout:admin</code></td><td>Company setup checklist.</td></tr>
+          </tbody></table></div></div>
+        </details>
       </div>
-      <div class="note tip"><strong>You never have to remember the next command.</strong><p>Every command ends with the natural next step — a dropdown when you have to choose — and “Not sure what to do next? Type <code>/ipayout:help</code>”.</p></div>
     </section>
 
     <!-- 6 -->
-    <section id="write-ticket">
-      <h2><span class="num">06</span>Write a good ticket</h2>
-      <p class="sub">A ticket in this format can be started without questions: the clarifier finds the answers in it, the plan follows from it, and the reviewer checks every acceptance criterion. <code>/ipayout:new</code> always writes tickets this way.</p>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Part</th><th>What to write</th><th>Example</th></tr></thead>
-          <tbody>
-            <tr><td>Type</td><td><strong>Bug</strong> = something is broken. <strong>Task</strong> = a small chore. <strong>User Story</strong>, Issue or Product Backlog Item = new behaviour.</td><td>User Story</td></tr>
-            <tr><td>Title</td><td><em>verb + what + where</em>, one line, at most 120 characters.</td><td>Round payout fees half-up in FeeCalculator</td></tr>
-            <tr><td><strong>Goal</strong></td><td>Why it is needed, and for whom.</td><td>Partners see 1 cent less than on their bank statement.</td></tr>
-            <tr><td><strong>What should change</strong></td><td>How it works afterwards: exact values, texts, limits, screens. A Bug: <strong>Expected</strong>.</td><td>Fees are rounded half-up to 2 decimals.</td></tr>
-            <tr><td>Now</td><td>How it works today. A Bug: <strong>Steps to reproduce</strong> and <strong>Actual</strong> (both required).</td><td>1.005 USD becomes 1.00 USD.</td></tr>
-            <tr><td>In scope / Out of scope</td><td>What is included, and what is not.</td><td>Out of scope: the old v1 API.</td></tr>
-            <tr><td>Notes</td><td>Where (screen, API, file), examples, links. Never customer data, passwords or keys.</td><td><code>src/Fees/FeeCalculator.cs</code></td></tr>
-            <tr><td><strong>Acceptance criteria</strong></td><td>1–10 lines that someone else can check: “Given … when … then …”, or an exact value or message. In the <em>Acceptance Criteria</em> field, or at the end of the description when the type has no such field.</td><td>Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD.</td></tr>
-            <tr><td>Tag</td><td><code>repo:&lt;repository&gt;</code> — the repository Claude works in.</td><td><code>repo:payments-api</code></td></tr>
-          </tbody>
-        </table>
+    <section id="board">
+      <h2><span class="num">06</span>Your board</h2>
+      <p class="sub">Claude follows your team board: <strong>Open → Doing → PR → Done</strong>.</p>
+      <div class="parts">
+        <details class="part" id="board-moves"><summary>When tickets move</summary>
+          <div class="body"><div class="table-wrap"><table>
+            <tbody>
+              <tr><td>Claude starts work</td><td><strong>Doing</strong> (its state, e.g. Development)</td></tr>
+              <tr><td>The pull request opens</td><td><strong>PR</strong> (its state, e.g. Code Review)</td></tr>
+              <tr><td>A person merges it</td><td><strong>Done</strong> — keep “Complete associated work items” checked</td></tr>
+            </tbody>
+          </table></div>
+          <p>More columns or states? Claude follows them as they are.</p></div>
+        </details>
+        <details class="part" id="board-missing"><summary>Missing columns</summary>
+          <div class="body"><p>A board without Doing or PR hides the ticket while Claude works. <code>/ipayout:board-setup</code> adds the column with one click (Team admin rights). Existing columns stay untouched.</p></div>
+        </details>
       </div>
-      <p>Goal, What should change and Acceptance criteria are required. The rest helps — every missing part is a question later.</p>
-
-      <h3>A ticket in this format</h3>
-      <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Azure Boards — #4821 · User Story</span></div>
-        <div class="shot-body"><div class="dlg">
-          <div class="field">Title<div class="input">Round payout fees half-up in FeeCalculator</div></div>
-          <div class="field">Description<div class="input"><strong>Goal</strong><br>Partners see 1 cent less than on their bank statement.<br><br><strong>What should change</strong><br>Fees are rounded half-up to 2 decimals.<br><br><strong>Now</strong><br>1.005 USD becomes 1.00 USD (rounded down).<br><br><strong>Out of scope</strong><br>• the old v1 API<br><br><strong>Notes</strong><br>src/Fees/FeeCalculator.cs rounds the fee.</div></div>
-          <div class="field">Acceptance Criteria<div class="input">1. Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD.<br>2. Given a fee of 1.004 USD, when the payout is calculated, then the fee is 1.00 USD.<br>3. The payout statement shows the same fee as the calculation.</div></div>
-          <div class="field">Tags<div class="input">repo:payments-api</div></div>
-        </div></div>
-      </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-
-      <h3 id="acceptance">Acceptance criteria: checkable, not vague</h3>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Vague — refused</th><th>Checkable</th></tr></thead>
-          <tbody>
-            <tr><td>Works correctly</td><td>Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD.</td></tr>
-            <tr><td>Bug is fixed</td><td>After 3 failed logins the message “Account locked for 15 minutes” is shown.</td></tr>
-            <tr><td>Faster</td><td>The payout list with 500 rows loads in under 2 seconds.</td></tr>
-            <tr><td>Looks better on mobile</td><td>On a 375 px wide screen the Pay button is fully visible without scrolling.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <ul>
-        <li>Each line is one thing someone else can check — a test, a value, a message, a screen.</li>
-        <li>Money, fees, limits and rounding always with exact values and the currency.</li>
-        <li>Include the edge cases you care about (empty list, zero amount, the limit itself).</li>
-        <li>With <code>/ipayout:new</code>, Claude writes the criteria from your words; you see them in the draft and accept them with one click. Vague ones (“works”, “is fixed”, fewer than 3 words) are refused. Money values are never guessed — Claude asks.</li>
-      </ul>
-      <h3>Bugs</h3>
-      <p>In a Bug, the <em>Repro Steps</em> field holds <strong>Goal</strong> (who is affected), <strong>Steps to reproduce</strong> (numbered), <strong>Expected</strong>, <strong>Actual</strong> (the error message, exactly) and <strong>Notes</strong> (environment, version — without customer data). Acceptance criteria as above.</p>
-
-      <h3 id="new-ticket">New tickets with <code>/ipayout:new</code></h3>
-      <ol>
-        <li>Describe the change in your own words, for example <code>/ipayout:new partners must see the same fee as on their bank statement</code>.</li>
-        <li>Claude asks the type and who it is for, writes Goal, scope and acceptance criteria itself, and asks <strong>only critical values</strong> — for example an exact fee or rounding rule you did not give.</li>
-        <li>Claude Code's prompt shows the whole ticket in this format. <strong>Allow</strong> creates it as you, with the <code>repo:</code> tag; work on it starts at once.</li>
-      </ol>
-      <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude — Code tab</span></div>
-        <div class="shot-body">
-          <div class="msg user">/ipayout:new partners must see the same fee as on their bank statement</div>
-          <div class="pick">
-            <div class="q">How should the fee be rounded? (money — Claude does not guess)</div>
-            <div class="opt rec"><b>Half-up to 2 decimals (Recommended)</b><span>like the bank statement: 1.005 → 1.01 USD</span></div>
-            <div class="opt"><b>Half-even (banker's rounding)</b><span>1.005 → 1.00 USD</span></div>
-            <div class="opt"><b>Other</b><span>type the rule</span></div>
-          </div>
-          <div class="perm">
-            <h5>Claude wants to use ipayout · ticket_draft_approve</h5>
-<pre>NEW WORK ITEM in Payments: User Story "Round payout fees half-up in FeeCalculator", assigned to alex@contoso.com.
-System.Description:
-## Goal
-Partners see 1 cent less than on their bank statement.
-
-## What should change
-Fees are rounded half-up to 2 decimals.
-
-## Out of scope
-- the old v1 API
-
-_🤖 Drafted with Claude Code (ipayout) for Alex Developer._
-Microsoft.VSTS.Common.AcceptanceCriteria:
-1. Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD.
-2. Given a fee of 1.004 USD, when the payout is calculated, then the fee is 1.00 USD.
-System.Tags:
-repo:payments-api
-Create it in Azure DevOps as you? Allow?</pre>
-            <div class="btns"><span class="btn">Deny</span><span class="btn primary">Allow</span></div>
-          </div>
-        </div>
-      </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-      <div class="note tip"><strong>Tickets written in the browser</strong><p>Admins can add this format as an Azure Boards template (Project settings → Team configuration → Templates), so every new ticket starts with these sections. <code>/ipayout:admin</code> gives the steps; the text to paste is in <code>plugins/ipayout/templates/ticket-template.md</code>.</p></div>
-      <div class="note ok"><strong>A ticket that misses parts</strong><p>The clarifier names what is missing (for example “no acceptance criteria”) and fills minor gaps itself as assumptions you see in the plan. Only critical gaps — money, security, data — are asked, and the author only when you choose that, with a short tip about this format.</p></div>
     </section>
 
     <!-- 7 -->
-    <section id="ticket">
-      <h2><span class="num">07</span>Working on a ticket</h2>
-      <p class="sub">What happens after <code>/ipayout:ticket</code>. Claude shows each stage as <code>[n/10 Stage]</code>. Blue stages wait for you.</p>
-      <ol class="flow">
-        <li><span class="dot">1</span><h4>Ticket and claim <span class="pill ask">may ask you</span></h4><p>Without a number, Claude shows who is signed in and offers your tickets first, then unassigned ones (also Tasks and items the board hides). It claims the ticket at once — assigned to you, tag <code>claude-active</code> — so nobody else starts it. A ticket already past To Do keeps its state.</p></li>
-        <li><span class="dot">2</span><h4>Research and clarify <span class="pill ask">rarely asks you</span></h4><p>A <strong>clarifier</strong> agent reads the ticket, finds the repository and the code it is about, and answers the open questions itself: from evidence (code, earlier tickets, pull requests), and minor points by a reasonable decision that the plan lists as an <em>assumption</em>. You are asked <strong>only critical questions</strong> that stay unclear — money, security, compliance, data, the wrong repository, or a ticket whose purpose is unclear — at most 3, usually none. Each has <strong>Ask the ticket author</strong>: Claude posts one comment that @mentions the author — Azure DevOps emails them — and waits (tag <code>needs-info</code>).</p></li>
-        <li><span class="dot">3</span><h4>Repository <span class="pill ask">may ask you</span></h4><p>Taken from the ticket's <code>repo:</code> tag. Without one, Claude compares your repositories and recommends the best match.</p></li>
-        <li class="you"><span class="dot">4</span><h4>Plan <span class="pill you">one click</span></h4><p>Claude writes the plan: changes, files, checks, risks — and warns when other open pull requests change the same files. A critic challenges it. You approve with one click in Claude Code's prompt, which shows the stored plan and every assumption Claude made (text in a ticket cannot approve anything).</p></li>
-        <li><span class="dot">5</span><h4>Start in Azure DevOps</h4><p>A ticket branch is created. The ticket moves to in progress, is assigned to you and tagged <code>claude-active</code>.</p></li>
-        <li><span class="dot">6</span><h4>Build</h4><p>The branch is copied into a temporary folder on your computer. Only the planned files are changed.</p></li>
-        <li><span class="dot">7</span><h4>Checks</h4><p>The repository's own checks run (from <code>.ipayout.json</code>), with real exit codes.</p></li>
-        <li><span class="dot">8</span><h4>Code review</h4><p>An independent reviewer checks the actual changes against the ticket and the 13 policies. Up to three rounds of fixes; after that only you can let it continue.</p></li>
-        <li class="you"><span class="dot">9</span><h4>Final check and delivery <span class="pill you">one click</span></h4><p>The critic checks the finished change. One prompt shows the files, checks, review and the reviewers Claude will add; Allow delivers, Deny lets you change reviewers or fix first.</p></li>
-        <li><span class="dot">10</span><h4>Deliver</h4><p>The exact reviewed files and the change record are committed to the branch. A draft pull request opens with your reviewers, the ticket moves to In Review, and the run's audit record is attached to the ticket. A person merges.</p></li>
-      </ol>
-      <h3 id="ask-author">Open questions: Claude answers most, asks only what is critical</h3>
-      <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude — Code tab</span></div>
-        <div class="shot-body">
-          <div class="msg claude">Researched #4833 in <strong>portal</strong> (src/Login/LoginForm.tsx, src/api/session.ts):<br>
-          ✔ Timeout value → 60 s · session.ts:12 uses 30 s; #4410 agreed 60 s<br>
-          ◐ assumed: Error text → “The bank did not answer — try again”<br>
-          ◐ assumed: Mobile → web only · no mobile code in this repository<br>
-          ? ask: Should a timed-out login count as a failed login (3 failures lock the account)? · security</div>
-          <div class="pick">
-            <div class="q">Should a timed-out login count as a failed login (3 failures lock the account)?</div>
-            <div class="opt rec"><b>Ask the ticket author (Recommended)</b><span>Security rule — the ticket and the code do not decide it; @mention Priya Owner — Azure DevOps emails them</span></div>
-            <div class="opt"><b>No — only wrong passwords count</b><span>src/Login/lockout.ts counts only HTTP 401</span></div>
-            <div class="opt"><b>Yes — count it</b><span>stricter; may lock out customers of slow banks</span></div>
-          </div>
-        </div>
-      </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-      <ol>
-        <li>The <strong>clarifier</strong> answers what the code, the ticket and earlier tickets already decide (✔), and decides minor points itself (◐ assumed). The plan approval prompt lists every assumption — <strong>Deny</strong> to change one.</li>
-        <li>Only <strong>critical</strong> unclear questions are asked — at most 3, usually none. You often know the answer yourself; otherwise pick <strong>Ask the ticket author</strong>.</li>
-        <li>One comment on the ticket starts with an <strong>@mention</strong> of the person who created it (or someone you name). Azure DevOps sends them an <strong>email</strong> with a link to the ticket. Claude checks Azure DevOps's answer and tells you if the address was not found — then nobody was emailed and it asks whom to ask instead.</li>
-        <li>The author answers <strong>in the ticket's Discussion</strong> (a reply to the email does not reach the ticket).</li>
-        <li><code>/ipayout:board</code> shows <strong>💬 replied</strong>. Run <code>/ipayout:runs &lt;run&gt; resume</code>: Claude reads the answer, shows it to you, removes <code>needs-info</code> and continues with the plan.</li>
-      </ol>
-      <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Azure Boards — #4833 · Discussion</span></div>
-        <div class="shot-body">
-          <div class="msg claude"><strong style="color:var(--accent)">@Priya Owner</strong> — a few questions before work on #4833 starts (asked by Claude for Alex Developer):<br>
-          1. Should a timed-out login count as a failed login (3 failures lock the account)? Proposed: no — only wrong passwords count. Reply OK to accept.<br>
-          <span class="hint">Please reply here in the ticket's Discussion (a reply to the notification email does not reach the ticket).</span></div>
-        </div>
-      </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-      <h3>What the one-click approvals look like</h3>
-      <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude Code — permission prompt</span></div>
-        <div class="shot-body"><div class="perm">
-          <h5>Claude wants to use ipayout · run_approve</h5>
-<pre>PLAN for #4821 Fix fee rounding — repository payments-api
-Round payout fees half-up to 2 decimals; add tests for 0.005 cases.
-Files: src/Fees/FeeCalculator.cs, tests/FeeCalculatorTests.cs
-Checks: dotnet test
-Assumed by Claude, not asked (Deny to change): Test class? → FeeCalculatorRoundingTests
-Critic: PASS — scope and tests fit the ticket
-Approve?</pre>
-          <div class="btns"><span class="btn">Deny</span><span class="btn primary">Allow</span></div>
-        </div></div>
-      </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-      <div class="shot"><div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Claude — Code tab</span></div>
-        <div class="shot-body">
-          <div class="msg claude">✅ Draft pull request <strong>!3938</strong> is open in payments-api with reviewer Priya Reviewer. Ticket #4821 is <strong>In Review</strong>; its audit record is attached to the ticket and the change record is in the PR.<br>Next: when Priya comments or the build fails, run <code>/ipayout:pr-fix payments-api 3938</code>.<span class="hint">Not sure what to do next? Type <code>/ipayout:help</code>.</span></div>
-        </div>
-      </div><p class="shot-cap">Illustration — your screen looks similar.</p>
-      <div class="note warn"><strong>Payout code</strong><p>Changes in folders your team marks as sensitive in <code>.ipayout.json</code> always need your explicit approval (also in auto mode), get a <code>payout-code</code> label and the payout reviewers.</p></div>
-      <h3>Where to see what changed</h3>
-      <ul>
-        <li><strong>Pull request:</strong> the change record <code>changes/&lt;requester&gt;/&lt;date&gt;-wi&lt;id&gt;.md</code> — who asked, the plan, who approved and when, every check, the review rounds and a timeline.</li>
-        <li><strong>Ticket:</strong> the run's audit record as an attachment, also when a run was blocked or cancelled.</li>
-        <li><strong><code>/ipayout:history</code>:</strong> every request in the project, by requester, read from Azure Repos — for everyone.</li>
-      </ul>
-      <div class="note tip"><strong>Approval mode “auto”</strong><p>Claude does not stop at stages 4 and 9, but still stops when the critic blocks, checks fail, the review is not approved or the ticket is unclear.</p></div>
+    <section id="work-mode">
+      <h2><span class="num">07</span>Work mode</h2>
+      <p class="sub">How much Claude asks. Change it any time with <code>/ipayout:mode</code>.</p>
+      <div class="parts">
+        <details class="part" id="mode-table"><summary>ask or deduce</summary>
+          <div class="body"><div class="table-wrap"><table>
+            <thead><tr><th></th><th>ask (default)</th><th>deduce</th></tr></thead>
+            <tbody>
+              <tr><td>Questions</td><td>Only critical ones (≤ 3)</td><td>At most 2</td></tr>
+              <tr><td>Plan and delivery</td><td>One click each</td><td>Automatic</td></tr>
+            </tbody>
+          </table></div></div>
+        </details>
+        <details class="part" id="mode-always"><summary>Always yours</summary>
+          <div class="body"><p>Payout code, critic blocks and new tickets always need you. A person always merges.</p></div>
+        </details>
+      </div>
     </section>
 
     <!-- 8 -->
-    <section id="more">
-      <h2><span class="num">08</span>Review comments, runs and history</h2>
-      <h3>Review comments on a pull request</h3>
-      <p><code>/ipayout:pr-fix &lt;repo&gt; &lt;pr&gt;</code> reads the open comments, plans one change per comment, and follows the same approve → change → check → review → approve path on the same branch. It then replies on each comment.</p>
-      <h3>Unfinished work</h3>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th>Type</th><th>Result</th></tr></thead>
-          <tbody>
-            <tr><td><code>/ipayout:runs</code></td><td>List of unfinished and recent runs.</td></tr>
-            <tr><td><code>/ipayout:runs &lt;run id&gt; audit</code></td><td>The run's report and its last audit events.</td></tr>
-            <tr><td><code>/ipayout:runs &lt;run id&gt; resume</code></td><td>Continue where it stopped, without repeating finished steps.</td></tr>
-            <tr><td><code>/ipayout:runs &lt;run id&gt; cancel</code></td><td>Stop safely. The branch and the temporary folder are kept for inspection.</td></tr>
-          </tbody>
-        </table>
+    <section id="write-ticket">
+      <h2><span class="num">08</span>Good tickets</h2>
+      <p class="sub">A clear ticket means no questions.</p>
+      <div class="parts">
+        <details class="part" id="ticket-parts"><summary>What to write</summary>
+          <div class="body"><ul>
+            <li><strong>Goal</strong> — why, for whom.</li>
+            <li><strong>What should change</strong> — with exact values.</li>
+            <li><strong>Acceptance criteria</strong> — checkable lines: “Given a fee of 1.005 USD, then it shows 1.01 USD.” Not “works”.</li>
+            <li>Tag <code>repo:&lt;repository&gt;</code>. A Bug also needs steps, expected and actual.</li>
+          </ul></div>
+        </details>
+        <details class="part" id="ticket-new"><summary><code>/ipayout:new</code> and template</summary>
+          <div class="body"><p><code>/ipayout:new</code> writes tickets this way. Template for the board: <code>plugins/ipayout/templates/ticket-template.md</code>.</p></div>
+        </details>
       </div>
-      <h3>History</h3>
-      <p><code>/ipayout:history</code> lists every delivered ticket by requester, from the change records committed with each pull request. Add <code>csv</code> or <code>md</code> to export.</p>
     </section>
 
     <!-- 9 -->
-    <section id="repo">
-      <h2><span class="num">09</span>Repository setup</h2>
-      <p class="sub">Before the first ticket in a repository. The team adds this through a normal pull request.</p>
-      <ul>
-        <li><strong>Tag tickets</strong> with <code>repo:&lt;repository name&gt;</code>, or Claude asks which repository.</li>
-        <li><strong>Permissions:</strong> you can edit work items, create branches, contribute code and open pull requests.</li>
-        <li><strong>Add <code>.ipayout.json</code></strong> on the default branch: the folders tickets may change, and the check commands.</li>
-      </ul>
-      <div class="code"><div class="code-head"><span>.ipayout.json</span><button class="copy" type="button">Copy</button></div><pre><code>{
-  "paths": ["src/"],
-  "checks": [{ "name": "tests", "run": "npm ci &amp;&amp; npm test", "cwd": "." }]
-}</code></pre></div>
-      <div class="note warn"><strong>Checks run on each developer's own computer.</strong><p>They run in <code>cmd.exe</code> on Windows and <code>sh</code> on macOS and Linux. Use commands that work on every system your team uses — for example <code>dotnet test</code> or <code>npm test</code>, not <code>grep</code> or shell scripts.</p></div>
-      <p>Optional: a <code>CLAUDE.md</code> with the repository's rules, and <code>"reviewers"</code> in <code>.ipayout.json</code> as default reviewer suggestions. The default limit is 400 files per repository.</p>
+    <section id="trouble">
+      <h2><span class="num">09</span>Troubleshooting</h2>
+      <p class="sub">First run <code>/ipayout:setup</code> — it finds most problems. Or search:</p>
+      <input id="trouble-filter" class="filter" type="search" placeholder="e.g. sign-in, proxy, board" autocomplete="off" aria-label="Search problems">
+      <div class="parts" id="trouble-list">
+        <details class="part"><summary>ipayout tools missing, “Connection closed”</summary><div class="body"><p>Install Node.js, then quit and reopen Claude.</p></div></details>
+        <details class="part"><summary>No sign-in window</summary><div class="body"><p>Check the taskbar or Dock, then <code>/ipayout:start</code> again.</p></div></details>
+        <details class="part"><summary>“Failed to fetch tenant”, wrong organization</summary><div class="body"><p>Fix the organization setting: the part after <code>dev.azure.com/</code>.</p></div></details>
+        <details class="part"><summary>Sign-in needs admin approval (AADSTS65001)</summary><div class="body"><p>Ask your Microsoft Entra admin to approve once.</p></div></details>
+        <details class="part"><summary>Personal account (AADSTS50020)</summary><div class="body"><p>Sign in with your work account.</p></div></details>
+        <details class="part"><summary>Ticket disappeared from the board</summary><div class="body"><p>Run <code>/ipayout:board-setup</code>.</p></div></details>
+        <details class="part"><summary>Proxy or certificate error</summary><div class="body"><p>Ask IT for the proxy address or the company certificate.</p></div></details>
+        <details class="part"><summary>Antivirus blocks a plugin file</summary><div class="body"><p>Ask IT to allow <code>.claude/plugins</code> in your home folder.</p></div></details>
+        <details class="part"><summary>“plugin updated … while Claude was running”</summary><div class="body"><p>Quit Claude completely and open it again.</p></div></details>
+        <details class="part"><summary>A run stopped</summary><div class="body"><p><code>/ipayout:runs</code> → resume or cancel.</p></div></details>
+        <details class="part"><summary>“Blocked by i-payout guard”</summary><div class="body"><p>A safety rule. Claude explains what you can decide.</p></div></details>
+      </div>
+      <div class="empty" id="trouble-empty">No match. Run <code>/ipayout:setup</code> and show its result to your admin.</div>
     </section>
 
     <!-- 10 -->
     <section id="admin">
-      <h2><span class="num">10</span>Company setup (admins)</h2>
-      <p class="sub">Once per company. Full details: <code>docs/COMPANY_SETUP.md</code>, or run <code>/ipayout:admin</code>.</p>
-      <ol class="steps">
-        <li class="step"><h3>Microsoft Entra ID</h3><p>The Azure DevOps organization must be connected to Microsoft Entra ID (Organization settings → Microsoft Entra). Company organizations normally are.</p></li>
-        <li class="step"><h3>Sign-in approval</h3><p>Nothing to register. If your tenant restricts user consent to apps, an admin approves Microsoft's sign-in once, when the first user signs in.</p></li>
-        <li class="step"><h3>Give the plugin to users</h3><p>Users add the marketplace themselves, or you install it for everyone with Claude managed settings:</p>
-          <div class="code"><div class="code-head"><span>managed settings (JSON)</span><button class="copy" type="button">Copy</button></div><pre><code>{
+      <h2><span class="num">10</span>For admins</h2>
+      <p class="sub">Once per company. Details: <code>/ipayout:admin</code> and <code>docs/COMPANY_SETUP.md</code>.</p>
+      <div class="parts">
+        <details class="part" id="admin-list"><summary>Checklist</summary>
+          <div class="body"><ul>
+            <li>The organization uses Microsoft Entra ID. If user consent is restricted, approve the sign-in once.</li>
+            <li>Board: run <code>/ipayout:board-setup</code> once per team.</li>
+            <li>Each repository: <code>.ipayout.json</code> on the default branch.</li>
+          </ul></div>
+        </details>
+        <details class="part" id="admin-json"><summary><code>.ipayout.json</code><span class="hint">folders, checks, payout code</span></summary>
+          <div class="body"><div class="code"><div class="code-head"><span>.ipayout.json</span><button class="copy" type="button">Copy</button></div><pre><code>{
+  "paths": ["src/"],
+  "checks": [{ "name": "tests", "run": "npm test", "cwd": "." }],
+  "sensitive": { "paths": ["src/Payouts/"] }
+}</code></pre></div></div>
+        </details>
+        <details class="part" id="admin-managed"><summary>Install for everyone<span class="hint">managed settings</span></summary>
+          <div class="body"><div class="code"><div class="code-head"><span>managed settings (JSON)</span><button class="copy" type="button">Copy</button></div><pre><code>{
   "extraKnownMarketplaces": {
     "ipayout-tools": {
       "source": { "source": "github", "repo": "DavitGadyan/ipayout-claude-plugin" },
@@ -760,131 +547,59 @@ Approve?</pre>
     }
   },
   "enabledPlugins": { "ipayout@ipayout-tools": true }
-}</code></pre></div>
-          <p>Each user still enters the organization once. To control updates, fork the repository and give users your copy.</p>
-        </li>
-        <li class="step"><h3>“In Review” board state (recommended)</h3><p>Organization settings → Process → your process → <em>Create inherited process</em> → each ticket type → States → New state <strong>In Review</strong>, category <strong>Resolved</strong> → switch the project to the inherited process.</p></li>
-        <li class="step"><h3>Board columns for every state</h3><p>A card shows on the board only when its state has a column. With only <em>Open</em> and <em>Done</em>, a ticket disappears as soon as Claude starts on it. Boards → Boards → the team's board → gear icon (Board settings) → <strong>Columns</strong> → <strong>+ Add column</strong> <em>In Progress</em>, mapped to the in-progress state (for example Doing, Active or Development) → <strong>+ Add column</strong> <em>In Review</em>, mapped to the review state → order Open → In Progress → In Review → Done → <strong>Save</strong>.</p></li>
-        <li class="step"><h3>Ticket template (recommended)</h3><p>So tickets written in the browser have the <a href="#write-ticket">ticket format</a>: Project settings → Team configuration → <strong>Templates</strong> → the work item type → <strong>New template</strong> → add Description (a Bug: Repro Steps) with the section headings, Acceptance Criteria and the <code>repo:</code> tag → <strong>Save</strong>. The text to paste: <code>plugins/ipayout/templates/ticket-template.md</code>.</p></li>
-      </ol>
-    </section>
-
-    <!-- 11 -->
-    <section id="chrome">
-      <h2><span class="num">11</span>Optional: Claude in Chrome</h2>
-      <p>ipayout does not need it: the Microsoft sign-in opens in your normal browser. If you want Claude to work in Chrome for other tasks:</p>
-      <ol>
-        <li>Install <a href="https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn">Claude from the Chrome Web Store</a>.</li>
-        <li>Sign in to the extension with your Claude account (a Claude plan, not an API key).</li>
-        <li>Connect it to Claude — in a terminal session type <code>/chrome</code>.</li>
-      </ol>
-      <p><code>/ipayout:setup</code> shows whether it is connected.</p>
-    </section>
-
-    <!-- 12 -->
-    <section id="trouble">
-      <h2><span class="num">12</span>Troubleshooting</h2>
-      <p class="sub">Run <code>/ipayout:setup</code> first — it finds most problems and says what to do. Or search the list below.</p>
-      <label for="trouble-filter" class="os-label">Search problems</label><br>
-      <input id="trouble-filter" class="filter" type="search" placeholder="e.g. certificate, proxy, Connection closed" autocomplete="off">
-      <div class="table-wrap">
-        <table id="trouble-table">
-          <thead><tr><th>You see</th><th>Do this</th></tr></thead>
-          <tbody>
-            <tr><td>“ipayout is not ready on this computer” when a session starts</td><td>Follow the message, or run <code>/ipayout:setup</code>.</td></tr>
-            <tr><td>A run stops at “fetch the repository's rules first” although the repository has no <code>.ipayout.json</code></td><td>Fixed in 5.10.0 (Azure DevOps' “not found” answer was not recorded). Update the plugin, quit and reopen Claude, then <code>/ipayout:runs &lt;run&gt; resume</code>.</td></tr>
-            <tr><td>“Connection closed”, or the ipayout tools are missing</td><td>Install Node.js (<a href="#step-tools">step 1</a>), then restart Claude (<a href="#step-restart">step 2</a>).</td></tr>
-            <tr><td>Sign-in waits and nothing happens (Windows)</td><td>Update to 5.7.2 or later: the sign-in then always opens in the browser — check the taskbar. Press Stop and run <code>/ipayout:start</code> again.</td></tr>
-            <tr><td>No sign-in window opens</td><td>Run <code>/ipayout:setup</code> — it downloads and reconnects the Azure DevOps connection. On Linux a desktop browser must be the default browser.</td></tr>
-            <tr><td>“Failed to fetch tenant” or a wrong organization</td><td>The organization setting is wrong (<a href="#step-settings">step 4</a>): exactly the part after <code>dev.azure.com/</code>.</td></tr>
-            <tr><td>The sign-in asks for admin approval (AADSTS65001, AADSTS90094)</td><td>Your company must approve it once — ask your Microsoft Entra admin.</td></tr>
-            <tr><td>“personal account” or AADSTS50020</td><td>Sign in with your work account, not a personal Microsoft account.</td></tr>
-            <tr><td>Multi-factor prompt (AADSTS50076)</td><td>Finish the multi-factor step in the browser, then run <code>/ipayout:start</code> again.</td></tr>
-            <tr><td>TF400813, 401, “not authorized”</td><td>Your account has no access to this organization or project — ask its admin.</td></tr>
-            <tr><td>Proxy or network error (ENOTFOUND, ETIMEDOUT, ECONNRESET)</td><td>Check VPN or proxy. Ask IT for the proxy address; <code>/ipayout:setup</code> shows the npm proxy commands.</td></tr>
-            <tr><td>Certificate error (SELF_SIGNED_CERT_IN_CHAIN)</td><td>Ask IT for the company root certificate, set the environment variable <code>NODE_EXTRA_CA_CERTS</code> to its file, restart Claude.</td></tr>
-            <tr><td>“Filename too long” (Windows)</td><td>Update the plugin to 5.7.0 or later.</td></tr>
-            <tr><td>Antivirus quarantines or locks a plugin file</td><td>Update the plugin to 5.7.1 or later. If it still happens, ask IT to allow Claude's plugin folder (<code>.claude\plugins</code> in your home folder).</td></tr>
-            <tr><td>A ticket disappears from the board while Claude works on it</td><td>The board has no column for its new state (for example only <em>Open</em> and <em>Done</em>). Board settings → Columns → add <strong>In Progress</strong> mapped to that state, and <strong>In Review</strong> for the review state. <code>/ipayout:admin</code> gives the clicks.</td></tr>
-            <tr><td>Your project is missing from the list</td><td>Ask the project admin to give you access.</td></tr>
-            <tr><td>“Branch … not created” or a permission error</td><td>You lack Contribute or Create branch on that repository — ask the project admin.</td></tr>
-            <tr><td>“The MCP can only create or update files”</td><td>Deleting, renaming and binary files are done by a person in the pull request.</td></tr>
-            <tr><td>The sign-in picks the wrong company</td><td>Set the plugin option <strong>Microsoft Entra tenant</strong> (ask your admin), then restart Claude.</td></tr>
-            <tr><td>A ticket stays assigned to you with <code>claude-active</code> after you stopped</td><td><code>/ipayout:runs &lt;run&gt; cancel</code> releases it within 15 minutes; later, remove the tag on the board.</td></tr>
-            <tr><td>“plugin updated … while Claude was running”</td><td>Quit Claude completely and open it again.</td></tr>
-            <tr><td>“line endings changed”</td><td>An editor switched the file between Windows (CRLF) and Unix (LF) line endings — keep the original.</td></tr>
-            <tr><td>“Blocked by i-payout guard”, “critic BLOCKED”, “limited to project”</td><td>A safety rule stopped an action, as intended. Claude explains which rule and what you can decide.</td></tr>
-          </tbody>
-        </table>
-        <div class="empty" id="trouble-empty">No match. Run <code>/ipayout:setup</code> and show its result to your admin.</div>
+}</code></pre></div></div>
+        </details>
       </div>
     </section>
 
-    <!-- 13 -->
+    <!-- 11 -->
     <section id="update">
-      <h2><span class="num">13</span>Update and remove</h2>
-      <h3>Update</h3>
-      <p>Update the marketplace and the plugin from the Plugins screen, then restart Claude. In a terminal:</p>
-      <div class="code"><div class="code-head"><span>Claude prompt</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin marketplace update ipayout-tools</code></pre></div>
-      <h3>Remove</h3>
-      <p>Uninstall <strong>ipayout</strong> from the Plugins screen, or in a terminal:</p>
-      <div class="code"><div class="code-head"><span>Claude prompt</span><button class="copy" type="button">Copy</button></div><pre><code>/plugin uninstall ipayout@ipayout-tools</code></pre></div>
-      <p>The plugin keeps run records in <code>.ipayout</code> in your home folder, and temporary ticket copies in <code>.ipayout</code> inside your work folder or in <code>ipayout-work</code> in your home folder. Delete them if you no longer need them.</p>
-    </section>
-
-    <!-- 14 -->
-    <section id="data">
-      <h2><span class="num">14</span>Data rules</h2>
-      <div class="note warn"><strong>Keep sensitive data out.</strong><p>No card data, customer personal information or secrets in tickets or repositories used with Claude. Projects in PCI-DSS scope need your compliance team's approval first.</p></div>
+      <h2><span class="num">11</span>Update and data</h2>
+      <div class="parts">
+        <details class="part" id="update-how"><summary>Update and remove</summary>
+          <div class="body"><ul>
+            <li><strong>Update:</strong> Plugins → ipayout → Update, then quit and reopen Claude.</li>
+            <li><strong>Remove:</strong> Plugins → ipayout → Uninstall.</li>
+          </ul></div>
+        </details>
+        <details class="part" id="data-rule"><summary>Sensitive data</summary>
+          <div class="body"><p>No card data, customer data or secrets in tickets or repositories used with Claude.</p></div>
+        </details>
+      </div>
     </section>
   </main>
 </div>
 
-<footer>ipayout v5.10.0 · Markdown version: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
+<footer>ipayout v5.11.0 · More detail: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
 
 <script>
 (function () {
-  var root = document.documentElement;
-  var store = {
-    get: function () { try { return localStorage.getItem("ipayout-guide-os"); } catch (e) { return null; } },
-    set: function (v) { try { localStorage.setItem("ipayout-guide-os", v); } catch (e) {} }
-  };
-  var NAMES = { win: "Windows", mac: "macOS", linux: "Linux" };
-
-  function detect() {
-    var p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || navigator.userAgent || "").toLowerCase();
-    if (p.indexOf("win") > -1) return "win";
-    if (p.indexOf("mac") > -1 || p.indexOf("iphone") > -1 || p.indexOf("ipad") > -1) return "mac";
-    if (p.indexOf("linux") > -1 || p.indexOf("x11") > -1 || p.indexOf("cros") > -1) return "linux";
-    return null;
+  var parts = Array.prototype.slice.call(document.querySelectorAll("details.part"));
+  var allBtn = document.getElementById("parts-all");
+  function syncAll() {
+    var all = parts.every(function (d) { return d.open; });
+    allBtn.textContent = all ? "Close all parts" : "Open all parts";
+    allBtn.setAttribute("aria-pressed", all ? "true" : "false");
   }
-
-  var tabs = Array.prototype.slice.call(document.querySelectorAll(".seg [data-os]"));
-  var hint = document.getElementById("os-hint");
-  function setOS(os, how) {
-    root.setAttribute("data-os", os);
-    tabs.forEach(function (t) {
-      var on = t.getAttribute("data-os") === os;
-      t.setAttribute("aria-selected", on ? "true" : "false");
-      t.tabIndex = on ? 0 : -1;
-    });
-    document.querySelectorAll("[data-os-row]").forEach(function (r) {
-      var list = r.getAttribute("data-os-row").split(" ");
-      r.classList.toggle("is-current", list.length === 1 && list[0] === os);
-    });
-    hint.textContent = how === "detected" ? "Detected " + NAMES[os] + " — change it if needed." : "";
-  }
-  tabs.forEach(function (t, i) {
-    t.addEventListener("click", function () { setOS(t.getAttribute("data-os"), "chosen"); store.set(t.getAttribute("data-os")); });
-    t.addEventListener("keydown", function (e) {
-      if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-      var next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
-      next.focus(); next.click();
-    });
+  parts.forEach(function (d) { d.addEventListener("toggle", syncAll); });
+  allBtn.addEventListener("click", function () {
+    var open = allBtn.getAttribute("aria-pressed") !== "true";
+    parts.forEach(function (d) { d.open = open; });
+    syncAll();
   });
-  var saved = store.get();
-  if (saved && NAMES[saved]) setOS(saved, "chosen");
-  else setOS(detect() || "win", detect() ? "detected" : "chosen");
+
+  // a link to a part (contents list, address) opens it
+  function openTarget(id) {
+    var el = id && document.getElementById(id);
+    if (!el) return;
+    var d = el.matches("details.part") ? el : el.closest("details.part");
+    if (d) d.open = true;
+  }
+  document.querySelectorAll('a[href^="#"]').forEach(function (a) {
+    a.addEventListener("click", function () { openTarget(a.getAttribute("href").slice(1)); });
+  });
+  window.addEventListener("hashchange", function () { openTarget(location.hash.slice(1)); });
+  openTarget(location.hash.slice(1));
 
   // copy buttons
   document.querySelectorAll(".code").forEach(function (block) {
@@ -909,23 +624,49 @@ Approve?</pre>
     });
   });
 
-  // table of contents: highlight the section on screen
+  // contents list: a section's sub-items show only for the clicked section (or the one on screen)
+  var tocTops = Array.prototype.slice.call(document.querySelectorAll(".toc > nav > ol > li"));
+  function expand(li) {
+    tocTops.forEach(function (x) {
+      if (!x.classList.contains("has-sub")) return;
+      var on = x === li;
+      x.classList.toggle("expanded", on);
+      x.querySelector(":scope > a").setAttribute("aria-expanded", on ? "true" : "false");
+    });
+  }
+  tocTops.forEach(function (li) {
+    if (li.querySelector(":scope > ol")) li.classList.add("has-sub");
+  });
+  expand(null);
+
+  // contents list: highlight the section on screen
   var links = Array.prototype.slice.call(document.querySelectorAll(".toc a"));
   var byId = {};
   links.forEach(function (a) { byId[a.getAttribute("href").slice(1)] = a; });
   var targets = Object.keys(byId).map(function (id) { return document.getElementById(id); }).filter(Boolean);
   if (links[0]) links[0].classList.add("active");
+  // a click shows the clicked section at once; the smooth scroll that follows does not change it
+  var lockUntil = 0;
+  function mark(a) {
+    links.forEach(function (x) { x.classList.remove("active"); });
+    a.classList.add("active");
+    var top = a.closest(".toc > nav > ol > li");
+    if (top) { top.querySelector(":scope > a").classList.add("active"); expand(top); }
+  }
+  links.forEach(function (a) {
+    a.addEventListener("click", function () { mark(a); lockUntil = Date.now() + 1500; });
+  });
+  window.addEventListener("scrollend", function () { if (lockUntil > Date.now()) lockUntil = Date.now() + 100; });
   if ("IntersectionObserver" in window) {
     var visible = {};
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) { visible[e.target.id] = e.isIntersecting; });
+      if (Date.now() < lockUntil) return;
       var current = null;
-      for (var i = 0; i < targets.length; i++) if (visible[targets[i].id]) current = targets[i].id; // innermost: a step inside its section
+      for (var i = 0; i < targets.length; i++) if (visible[targets[i].id]) current = targets[i].id;
+      if (!current && window.scrollY < 80 && links[0]) current = links[0].getAttribute("href").slice(1);
       if (!current) return;
-      links.forEach(function (a) { a.classList.remove("active"); });
-      byId[current].classList.add("active");
-      var parentSection = byId[current].closest("li ol") && byId[current].closest("li ol").parentElement.querySelector(":scope > a");
-      if (parentSection) parentSection.classList.add("active");
+      mark(byId[current]);
     }, { rootMargin: "-10% 0px -70% 0px" });
     targets.forEach(function (t) { io.observe(t); });
   }
@@ -935,20 +676,22 @@ Approve?</pre>
     a.addEventListener("click", function () { document.querySelector(".toc-mobile").open = false; });
   });
 
-  // troubleshooting search
+  // troubleshooting search: show and open the matching problems
   var filter = document.getElementById("trouble-filter");
-  var rows = Array.prototype.slice.call(document.querySelectorAll("#trouble-table tbody tr"));
+  var items = Array.prototype.slice.call(document.querySelectorAll("#trouble-list details.part"));
   var empty = document.getElementById("trouble-empty");
   filter.addEventListener("input", function () {
     var q = filter.value.trim().toLowerCase();
     var shown = 0;
-    rows.forEach(function (r) {
-      var hit = !q || r.textContent.toLowerCase().indexOf(q) > -1;
-      r.style.display = hit ? "" : "none";
+    items.forEach(function (d) {
+      var hit = !q || d.textContent.toLowerCase().indexOf(q) > -1;
+      d.hidden = !hit;
+      d.open = !!q && hit;
       if (hit) shown++;
     });
     empty.style.display = shown ? "none" : "block";
   });
+  syncAll();
 })();
 </script>
 </body>

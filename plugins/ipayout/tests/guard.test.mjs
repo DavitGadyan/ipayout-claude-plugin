@@ -141,3 +141,15 @@ test("one click: vetted plugin calls are auto-allowed; each approval is one Clau
   }
   assert.match(checkGates({ tool: "mcp__plugin_ipayout_factory__run_unblock", input: { runId: "wi7-1", reason: "x" } }, store, {}).ask, /UNBLOCK run wi7-1/);
 });
+
+test("hook process: switching to work mode deduce is always the user's click; back to ask is allowed", () => {
+  const deduce = runIn(tmpdir(), { session_id: "m1", tool_name: "mcp__plugin_ipayout_factory__mode_set", tool_input: { mode: "deduce" } });
+  assert.equal(deduce.status, 0);
+  const out = JSON.parse(deduce.stdout).hookSpecificOutput;
+  assert.equal(out.permissionDecision, "ask", "never auto-allowed, although it is the plugin's own tool");
+  assert.match(out.permissionDecisionReason, /WORK MODE → deduce/);
+  const ask = runIn(tmpdir(), { session_id: "m1", tool_name: "mcp__plugin_ipayout_factory__mode_set", tool_input: { mode: "ask" } });
+  assert.notEqual(JSON.parse(ask.stdout || "{}").hookSpecificOutput?.permissionDecision, "ask");
+  const prefs = runIn(tmpdir(), { session_id: "m1", tool_name: "Write", tool_input: { file_path: join(DATA, "prefs", "mode.json"), content: '{"mode":"deduce"}' } });
+  assert.equal(prefs.status, 2, "the stored mode cannot be written with Claude's file tools");
+});

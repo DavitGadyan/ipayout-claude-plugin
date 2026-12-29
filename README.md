@@ -72,7 +72,9 @@ Linux tabs, copy buttons, printable).
 | `/ipayout:ticket [id]` | One ticket → approved plan → tested, reviewed draft PR (no id: a dropdown, recommended ticket first) |
 | `/ipayout:new <change>` | Create a work item in the ticket format (Claude writes it, asks only critical values, one-click approval), then implement it |
 | `/ipayout:triage` | Suggest the right state for every open work item; you approve; Claude sets them |
+| `/ipayout:board-setup` | Reads the team board and adds a missing **Doing** or **PR** column (one click; existing columns never change) |
 | `/ipayout:pr-fix <repo> <pr>` | Act on PR review comments and failed builds |
+| `/ipayout:mode [ask\|deduce]` | How much Claude asks: *ask* (default) or *deduce* (fully automatic, ≤ 2 questions) |
 | `/ipayout:runs` · `/ipayout:history` | Run audit trail, resume/cancel · every request by requester |
 | `/ipayout:setup` · `/ipayout:admin` | Install and check everything · company setup checklist |
 | `/ipayout:help` | Not sure what to do next? It looks at where you are and recommends the next step |
@@ -81,8 +83,12 @@ Every command ends with the natural next step (a dropdown when you choose) and a
 
 ## Good to know
 - Changes are delivered by creating or updating **text files**; deleting, renaming or binary files are left to a person.
-- **Approval mode** (plugin setting): *ask* (default) = one click before coding and one before delivery, in Claude
-  Code's own prompt; *auto* = no stops, except for payout code, when the critic blocks, checks fail, the review isn't
-  approved or a question is unclear (clear researched answers are accepted and listed in the plan).
+- **Work mode** (`/ipayout:mode`, each user's choice): *ask* (default) = only critical questions (≤ 3), one click
+  before coding and one before delivery, in Claude Code's own prompt; *deduce* = fully automatic: at most 2 critical
+  questions, everything else deduced and listed in the PR for checking, plan and delivery approved automatically.
+  Payout code, critic blocks, review blocks, triage and new tickets still need the user in every mode.
+- **The board decides the states:** work starts → the **Doing** column's state, PR opened → the **PR** column's state,
+  merged by a person → **Done** (Azure DevOps "complete associated work items"). More columns are followed as they are;
+  `/ipayout:board-setup` adds a missing Doing/PR column inside Microsoft's Azure DevOps server, with the same sign-in.
 - Claude never publishes, approves or merges a PR.
 - Tests: `node --test plugins/ipayout/tests/*.test.mjs` (CI runs them on Windows, macOS and Linux).

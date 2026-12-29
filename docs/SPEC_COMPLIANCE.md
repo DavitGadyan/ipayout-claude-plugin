@@ -1,4 +1,4 @@
-# Specification compliance — ipayout 5.10.0
+# Specification compliance — ipayout 5.11.0
 
 Sources: the signed **Phase 1 proposal** (`i-payout_phase1_proposal.pdf`, 9 Dec 2026), the **AI Software Factory
 specification** (`ai_software_factory_specification.md`) and `SPECIFICATION.md`. Checked item by item against the
@@ -12,6 +12,8 @@ code of this repository. **Done** = implemented and covered by tests · **Adapte
 | `/ticket <id>`; pick unassigned (or your own) ticket | Done | `skills/ticket` step 1 |
 | Claim first: assignee + In progress + `claude-active`; stop if someone else holds it | Done (assignee + tag at pick, state after plan approval) | ticket step 1 (claim + re-read), `factory-mcp.mjs` `run_start`, guard run path |
 | New tickets in one format (goal, expected behaviour, scope, checkable acceptance criteria; Bug: repro steps, expected, actual) | Done (added) | `lib/approvals.mjs buildDraftFields` (writes the sections, refuses vague criteria), `skills/new`, CONVENTIONS "Ticket format", `templates/ticket-template.md`, guide "Write a good ticket" |
+| The team board decides the ticket states (Doing → start, PR → pull request, Done → merge); missing columns added with one click | Done (added) | `lib/board-columns.mjs` (boardTargets, planColumns), `lib/ado-hook.mjs` + `lib/ado-boards.mjs` (tools `work_board_columns`, `work_board_columns_write` inside Microsoft's server, same sign-in), guard `confirmColumns`, `skills/board-setup` |
+| Work mode per user: `ask` (default) or `deduce` (fully automatic: ≤ 2 critical questions, plan/delivery approved automatically, decisions listed in the PR) | Done (added) | `lib/mode.mjs`, `mode_set` (switch to deduce confirmed in Claude Code's prompt; stored in the protected records folder), `skills/mode`, `research_record` (deduced), `guard.mjs approvalMode` |
 | Ask as little as possible: Claude answers from evidence, decides minor points (listed as assumptions in the plan approval), asks only critical unclear questions (≤ 3) | Done (added) | `research_record` (answered / assumed / asked; money, security and data questions always asked when unclear), `guard.mjs confirmRunApproval` (assumptions in the prompt), `agents/clarifier.md`, CONVENTIONS "Asking the user" |
 | A repository without `.ipayout.json` is fine: Azure DevOps' "not found" (a failed call) is recorded | Done (fixed in 5.10.0) | `hooks.json` PostToolUseFailure → `audit.mjs failureAsResponse`, `evidence.mjs itemNotFound` (a permission or repository error is not "not found") |
 | Unclear tickets researched before anyone is asked | Done (added) | `agents/clarifier.md`, `research_record` (recommended only when high confidence + evidence; required before planning), ticket step 2 |

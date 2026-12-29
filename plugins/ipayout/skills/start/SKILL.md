@@ -35,8 +35,14 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md`.
 5. **Repositories** — `ado` `repo_repository` action `list` for that project → the repositories this user can read.
 6. `factory` `session_set` {org (`status.organization`), project, user (only if step 4 found it), repos
    [{name, id, remoteUrl, defaultBranch}]}.
+6b. **Board** — the team board decides the ticket states (CONVENTIONS **Tickets**): `ado` `core_list_project_teams`
+   (the project's default team "<project> Team", else the user's team; several → pick the default, no question) →
+   `ado` `work_board_columns` action `list_boards` → the board of the eligible types (e.g. Issues, Stories, Backlog
+   items) → action `targets`. Show one line: "Board: Open → Doing (<state>) → PR (<state>) → Done". A stage without a
+   column (`next` says so) → offer `/ipayout:board-setup` in the summary. The tool missing (old plugin process) →
+   skip silently; the category rule applies.
 7. Show a short summary: signed in as <name/email from Azure DevOps, or "confirmed at the first ticket update">,
-   project, repositories, open runs for this project (`run_list active`; one is unfinished → offer to resume it first).
+   project, repositories, work mode (`status.workMode` in a few words — "change with `/ipayout:mode`"), open runs for this project (`run_list active`; one is unfinished → offer to resume it first).
    If the company policy says per-session sign-in, mention that signing out happens automatically when the session
    ends. Then go straight to the **ticket picker** (CONVENTIONS) — the user's next step is choosing a ticket, not
    typing a command. Mention in one line that `/ipayout:board` shows everything and `/ipayout:triage` fixes statuses.

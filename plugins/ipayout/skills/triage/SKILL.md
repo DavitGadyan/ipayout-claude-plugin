@@ -36,7 +36,7 @@ Show "Signed in as <name> <email>" (from the session) at the top.
 7. `factory` `triage_approve` {proposalId, ids = every row} — Claude Code shows all the changes (from the plugin's
    own proposal and Azure DevOps' data) and the user clicks **Allow** to apply them all (one click). **Deny** →
    AskUserQuestion: Choose (multi-select of the rows; "Other" for typing ids) / None; Choose → `triage_approve` with
-   those ids (one more prompt). Always asked, also in auto mode.
+   those ids (one more prompt). Always asked, in every work mode.
 8. Then for each entry of `apply`: `ado` `wit_work_item_write` with
    exactly that input, one at a time. Blocked by the guard or refused by Azure DevOps (e.g. the item changed meanwhile,
    a transition rule) → show the message, continue with the next, never retry or work around it.

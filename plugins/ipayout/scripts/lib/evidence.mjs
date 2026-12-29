@@ -182,7 +182,7 @@ function workItemsIn(response) {
  * Returns {patch, events, notes}; the caller writes the patch into the session and the events into the audit log.
  */
 export function captureBoard(session, toolName, input = {}, response, at = now()) {
-  const out = { patch: null, events: [], notes: [] };
+  const out = { patch: null, events: [], notes: [], warnings: [] };
   if (!session?.project) return out;
   const name = toolName.split("__").pop();
   const failed = isError(response);
@@ -253,6 +253,35 @@ export function captureBoard(session, toolName, input = {}, response, at = now()
     } else {
       out.events.push({ log: session.draft.approvalId, actor: "azure-devops", event: "create_unconfirmed", response: JSON.stringify(response ?? "").slice(0, 300) });
       out.notes.push("ipayout: Azure DevOps answered, but the plugin could not read the new work item's id. It may exist — look for it on the board (or with a query) before creating it again.");
+    }
+  }
+
+  // board columns (/ipayout:board-setup): the plan as the plugin's own tool computed it inside the Azure DevOps server
+  // — the guard shows exactly this when asking to save, and allows exactly this hash
+  if (name === "work_board_columns" && input.action === "plan" && !failed) {
+    const p = responseObjects(response).find((o) => o?.kind === "ipayout-columns-plan");
+    if (p && lc(p.project) === lc(session.project) && /^[0-9a-f]{16}$/.test(String(p.hash))) {
+      patch.pendingColumns = { hash: p.hash, project: p.project, team: String(p.team || ""), board: { id: p.board?.id ?? null, name: p.board?.name ?? null },
+        before: String(p.before || "").slice(0, 1200), after: String(p.after || "").slice(0, 1200), changes: Array.isArray(p.changes) ? p.changes.slice(0, 10) : [], problems: Array.isArray(p.problems) ? p.problems.slice(0, 5) : [], at };
+    }
+  }
+  // the board's stages (work starts / PR opened / merged) for the session project, as the plugin's tool computed them
+  if (name === "work_board_columns" && ["targets", "plan"].includes(input.action) && !failed) {
+    const t = responseObjects(response).find((o) => ["ipayout-board-targets", "ipayout-columns-plan"].includes(o?.kind) && o.targets);
+    if (t && lc(t.project) === lc(session.project)) patch.boardTargets = { team: String(t.team || ""), board: t.board?.name ?? null, targets: t.targets, at };
+  }
+  if (name === "work_board_columns_write") {
+    const pend = session.pendingColumns;
+    const log = /^[0-9a-f]{16}$/.test(String(input.hash)) ? `board-${input.hash}` : null;
+    const r = failed ? null : responseObjects(response).find((o) => o?.kind === "ipayout-columns-saved");
+    if (r) {
+      if (log) out.events.push({ log, actor: "azure-devops", event: "columns_saved", project: session.project, team: r.team, board: r.board?.name, verified: !!r.verified, problems: r.problems || [], before: r.before, after: r.after, approvedBy: session.user?.email || null });
+      patch.pendingColumns = null;
+      if (r.verified) out.notes.push(`ipayout: Azure DevOps saved the board columns of ${r.board?.name}: ${r.after}. Existing columns are unchanged. Re-check System.BoardColumn of the tickets in those states.`);
+      else out.warnings.push(`ipayout: the board columns were saved, but the result differs from the plan: ${(r.problems || []).join("; ")}. Show this to the user; fix it in Board settings → Columns (/ipayout:admin step 3).`);
+    } else {
+      if (log) out.events.push({ log, actor: "azure-devops", event: "columns_failed", project: session.project, team: input.team, board: input.board, error: JSON.stringify(response ?? "").slice(0, 300), before: pend?.before || null });
+      out.notes.push(`ipayout: the board columns were NOT saved (${JSON.stringify(response ?? "").slice(0, 200)}). No permission (Team or Project Administrator needed) → show the manual steps (/ipayout:admin step 3); "changed since the plan" → plan again.`);
     }
   }
 

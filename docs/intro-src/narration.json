@@ -1,0 +1,110 @@
+[
+ {
+  "scene": "title",
+  "steps": [
+   {
+    "say": "Meet eye-payout, a plugin for the Claude desktop app. It turns an Azure Boards ticket into a tested, reviewed pull request.",
+    "caption": "Meet ipayout, a plugin for the Claude desktop app. It turns an Azure Boards ticket into a tested, reviewed pull request."
+   }
+  ]
+ },
+ {
+  "scene": "why",
+  "steps": [
+   {
+    "say": "Why use it? Claude does the routine work. It reads the ticket, changes the code, and runs the checks.",
+    "caption": "Why use it? Claude does the routine work: it reads the ticket, changes the code and runs the checks."
+   },
+   {
+    "say": "You stay in charge. One click for the plan, one click for the delivery. And a person always merges.",
+    "caption": "You stay in charge: one click for the plan, one for the delivery. A person always merges."
+   },
+   {
+    "say": "Every change is recorded, for everyone to see.",
+    "caption": "Every change is recorded, for everyone to see."
+   }
+  ]
+ },
+ {
+  "scene": "need",
+  "steps": [
+   {
+    "say": "You need the Claude desktop app and your Azure DevOps work account. You already have both.",
+    "caption": "You need the Claude desktop app and your Azure DevOps work account. You already have both."
+   },
+   {
+    "say": "Node J S and Git, installed once. The setup command can install them for you.",
+    "caption": "Node.js and Git, installed once. The setup command can install them for you."
+   },
+   {
+    "say": "The Microsoft sign-in opens in your default browser. No passwords or tokens to share.",
+    "caption": "The Microsoft sign-in opens in your default web browser. No passwords or tokens to share."
+   }
+  ]
+ },
+ {
+  "scene": "install",
+  "steps": [
+   {
+    "say": "To install, open Plugins in Claude, add the marketplace, and install eye-payout.",
+    "caption": "To install: open Plugins in Claude, add the marketplace and install ipayout."
+   },
+   {
+    "say": "Enter your organization, i-payout. Then quit Claude, and open it again.",
+    "caption": "Enter your organization, i-payout. Then quit Claude and open it again."
+   },
+   {
+    "say": "Type the setup command, and wait for Ready.",
+    "caption": "Type /ipayout:setup and wait for “Ready”."
+   }
+  ]
+ },
+ {
+  "scene": "daily",
+  "steps": [
+   {
+    "say": "Each day, type the start command, and sign in with your work account.",
+    "caption": "Each day: type /ipayout:start and sign in with your work account."
+   },
+   {
+    "say": "Pick your project, then a ticket. The best one is recommended.",
+    "caption": "Pick your project, then a ticket. The best one is recommended."
+   }
+  ]
+ },
+ {
+  "scene": "work",
+  "steps": [
+   {
+    "say": "Claude researches the ticket, and asks only critical questions.",
+    "caption": "Claude researches the ticket and asks only critical questions."
+   },
+   {
+    "say": "You approve the plan. Claude codes, tests, and gets an independent review.",
+    "caption": "You approve the plan. Claude writes the code, tests it and gets an independent review."
+   },
+   {
+    "say": "You approve the delivery. A draft pull request opens, and the ticket moves to In Review.",
+    "caption": "You approve the delivery: a draft pull request opens and the ticket moves to In Review."
+   }
+  ]
+ },
+ {
+  "scene": "safe",
+  "steps": [
+   {
+    "say": "Safe by design. Your own sign-in, limited to your project. Claude never merges, and payout code always needs your approval.",
+    "caption": "Safe by design: your own sign-in, limited to your project. Claude never merges; payout code always needs your approval."
+   }
+  ]
+ },
+ {
+  "scene": "help",
+  "steps": [
+   {
+    "say": "Not sure what to do next? Type the help command. Claude tells you.",
+    "caption": "Not sure what to do next? Type /ipayout:help — Claude tells you."
+   }
+  ]
+ }
+]

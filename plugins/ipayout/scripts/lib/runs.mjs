@@ -50,6 +50,7 @@ export class RunError extends Error {}
 
 export class RunStore {
   constructor(dataDir) {
+    this.dataDir = dataDir;
     this.dir = join(dataDir, "runs");
     mkdirSync(this.dir, { recursive: true });
   }

@@ -30,7 +30,7 @@ export function timeline(run, audit = []) {
   add(run.created, "plugin", "run started", `#${run.workItemId} ${run.title}`);
   for (const h of run.history || []) add(h.at, h.actor, `${h.from} → ${h.to}`, h.reason);
   for (const [gate, a] of Object.entries(run.approvals || {})) if (a) add(a.at, a.by, `${gate} approved`, `${a.mode || ""}${a.summary ? ` — ${a.summary}` : ""}`);
-  if (run.research) add(run.research.at, "clarifier", `research: ${run.research.recommendation}`, `${run.research.questions.length} question(s); ${run.research.questions.filter((q) => q.decision ? q.decision === "answered" : q.recommend === "answer").length} answered from evidence, ${run.research.questions.filter((q) => q.decision === "assumed").length} assumed, ${run.research.questions.filter((q) => q.decision === "asked").length} asked${run.research.repository ? `; repository ${run.research.repository.name}` : ""}`);
+  if (run.research) add(run.research.at, "clarifier", `research: ${run.research.recommendation}`, `${run.research.questions.length} question(s); ${run.research.questions.filter((q) => q.decision ? q.decision === "answered" : q.recommend === "answer").length} answered from evidence, ${run.research.questions.filter((q) => q.decision === "assumed").length} assumed, ${run.research.questions.filter((q) => q.decision === "deduced").length} deduced, ${run.research.questions.filter((q) => q.decision === "asked").length} asked${run.research.repository ? `; repository ${run.research.repository.name}` : ""}`);
   for (const [stage, c] of Object.entries(run.critique || {})) if (c) add(c.at, "critic", `${stage} critique: ${c.verdict}`, `${c.summary} (${(c.points || []).length} points)`);
   for (const c of run.checks || []) add(c.at, "plugin", `check ${c.name}: ${c.passed ? "passed" : "FAILED"}`, `${c.command} → exit ${c.exitCode} (${c.durationMs} ms)`);
   for (const r of run.review?.rounds || []) add(r.at, "reviewer", `review: ${r.decision}`, `${r.summary} — ${(r.findings || []).length} finding(s)${r.uncertainty ? `; uncertain: ${r.uncertainty}` : ""}`);
@@ -70,7 +70,7 @@ export function ledgerEntry(run, files, audit = []) {
 
 /** One readable line per clarification, whatever shape the plan used ({question, answer}, {q, a}, or text). */
 /** How a researched question was settled (records before 5.10 only had `recommend`). */
-const decisionLabel = (q) => ({ answered: "answered from evidence", assumed: "assumed by Claude, not asked", asked: "asked (critical)" })[q.decision]
+const decisionLabel = (q) => ({ answered: "answered from evidence", assumed: "assumed by Claude, not asked", deduced: "deduced by Claude (deduce mode) — please check", asked: "asked (critical)" })[q.decision]
   || (q.recommend === "answer" ? "recommended" : "ask the author");
 
 export function clarificationLine(c) {

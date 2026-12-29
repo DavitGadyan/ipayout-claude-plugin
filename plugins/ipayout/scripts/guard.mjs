@@ -13,6 +13,7 @@ import { checkCreate, checkRunTicketRead, checkRunUpdate, checkTriageUpdate } fr
 import { hashText } from "./lib/evidence.mjs";
 import { checkContent } from "./lib/content.mjs";
 import { canonical, inAllowedFolders, isInside, mentionsPath, relInside, repoFileTarget } from "./lib/paths.mjs";
+import { modeOption, workMode } from "./lib/mode.mjs";
 
 // config.json protected_branches (company policy), with a safe default
 const PROTECTED = (() => { try { const b = loadConfig().protected_branches; return Array.isArray(b) && b.length ? b : null; } catch { return null; } })() || ["main", "master", "develop", "release"];
@@ -143,6 +144,8 @@ export function checkAdoGate(tool, input, session, runs, policy = {}, now = Date
   // the ticket of a live run, else of a run cancelled minutes ago (only to release its claim)
   const byItem = (id) => live.find((r) => Number(r.workItemId) === Number(id)) || releasing.find((r) => Number(r.workItemId) === Number(id));
   switch (name) {
+    case "work_board_columns_write":
+      return confirmColumns(input, session, now); // /ipayout:board-setup: only the plugin's own plan, after the user's click
     case "wit_work_item_write":
       // a new work item: only the draft the user approved in /ipayout:new, exactly
       if (input.action === "create") return checkCreate(input, session, now);
@@ -223,10 +226,15 @@ export function checkAdoGate(tool, input, session, runs, policy = {}, now = Date
   }
 }
 
-export const approvalMode = (env = process.env) => {
-  const v = String(env.CLAUDE_PLUGIN_OPTION_APPROVAL_MODE || env.IPAYOUT_APPROVAL_MODE || "").trim().toLowerCase();
-  return v === "auto" ? "auto" : "ask";
-};
+/** "auto" when the plan and the delivery are approved without a click (work mode deduce, or the option "auto"). */
+export const approvalMode = (env = process.env, dataDir = null) => (workMode(dataDir, modeOption(env)).autoApprove ? "auto" : "ask");
+
+/** Switching to deduce (no approval clicks, almost no questions) is always the user's own click. */
+export function confirmMode(input) {
+  if (input.mode === "ask") return null; // back to the default: safer, no prompt
+  if (input.mode !== "deduce") return "mode must be exactly \"ask\" or \"deduce\"";
+  return { ask: "WORK MODE → deduce: Claude deduces almost everything itself (at most 2 critical questions) and approves the plan and the delivery without asking you. Payout code, a critic block, a review block, board triage and new tickets still need your click; a person always merges. Back any time with /ipayout:mode ask. Switch to deduce?" };
+}
 
 /** Calls the plugin itself has vetted: approve them so Claude Code does not ask again for each step. */
 export function autoAllow({ tool, input, cwd }, store) {
@@ -318,6 +326,25 @@ export function confirmDraft(input, session) {
   return { ask: clip(`NEW WORK ITEM in ${d.project}: ${d.type} "${d.title}", assigned to ${d.assignee || "nobody"}.\n${fields.join("\n")}\nCreate it in Azure DevOps as you? Allow?`, 3200) };
 }
 
+/**
+ * Board columns: only the plan the plugin's own tool computed (stored by the hook from Azure DevOps' answer), for
+ * the session project, within 10 minutes — always confirmed by the user in Claude Code's prompt (every work mode).
+ * The tool itself reads the board again and writes nothing when it changed since this plan.
+ */
+export function confirmColumns(input, session, now = Date.now()) {
+  const p = session?.pendingColumns;
+  const lc = (v) => String(v ?? "").toLowerCase();
+  if (lc(input.project) !== lc(session.project)) return `pass project "${session.project}"`;
+  if (!p || p.hash !== input.hash) return "plan the board columns first (work_board_columns action plan) — only exactly that plan can be saved";
+  if (lc(p.project) !== lc(session.project) || lc(p.team) !== lc(input.team) || ![p.board?.id, p.board?.name].filter(Boolean).map(lc).includes(lc(input.board))) {
+    return "this plan belongs to another team or board — plan again";
+  }
+  if (!(Date.parse(p.at) + 10 * 60_000 > now)) return "the plan is older than 10 minutes — plan again";
+  if (p.problems?.length || !p.changes?.length) return "this plan has nothing to save";
+  const adds = p.changes.map((c) => `${c.kind === "add" ? "new column" : "map in"} "${c.column}": ${Object.entries(c.mappings || {}).map(([t, s]) => `${t} → ${s}`).join(", ")}`);
+  return { ask: clip(`BOARD COLUMNS in ${session.project} — team ${p.team}, board ${p.board?.name}:\nNow:   ${p.before}\nAfter: ${p.after}\n${adds.join("\n")}\nEvery existing column stays as it is. Save as you in Azure DevOps? Allow?`, 1900) };
+}
+
 /** Returns a block reason, or null. `ask` results are returned as {ask: reason}. */
 export function checkGates({ tool, input, cwd, session = null }, store, policy) {
   const fileTools = { Write: "file_path", Edit: "file_path", MultiEdit: "file_path", NotebookEdit: "notebook_path" };
@@ -373,6 +400,7 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
   if (tool === "mcp__plugin_ipayout_factory__ticket_draft_approve") return confirmDraft(input, session);
   if (tool === "mcp__plugin_ipayout_factory__run_approve") return confirmRunApproval(input, store, session, policy);
   if (tool === "mcp__plugin_ipayout_factory__run_unblock") return confirmUnblock(input, store);
+  if (tool === "mcp__plugin_ipayout_factory__mode_set") return confirmMode(input);
   return null;
 }
 
@@ -401,7 +429,7 @@ export function confirmRunApproval(input, store, session, policy = {}) {
   const gate = input.gate;
   const payout = gate === "plan" ? plannedSensitive(run, session) : (run.sensitive?.files || []);
   const forced = payout.length > 0 || input.overrideBlock === true;
-  if (!forced && (approvalMode() === "auto" || policy.approvals?.[gate] === false)) return null;
+  if (!forced && (approvalMode(process.env, store?.dataDir) === "auto" || policy.approvals?.[gate] === false)) return null;
   const lines = [];
   // warnings first, so no long field can push them out of the prompt
   if (payout.length) lines.push(`⚠ PAYOUT CODE: ${clip(one(payout.join(", ")), 300)} — needs your explicit approval`);
@@ -413,8 +441,8 @@ export function confirmRunApproval(input, store, session, policy = {}) {
     lines.push(`Checks: ${clip(one(list(run.plan?.checks).map((c) => c?.run).filter(Boolean).join(" | ") || "the repository's .ipayout.json checks"), 200)}`);
     // what Claude decided without asking (not critical) — from the recorded research; answers the user gave win
     const told = new Set(list(run.plan?.clarifications).map((c) => one(c?.question).toLowerCase()).filter(Boolean));
-    const assumed = list(run.research?.questions).filter((q) => q?.decision === "assumed" && !told.has(one(q.question).toLowerCase()));
-    if (assumed.length) lines.push(`Assumed by Claude, not asked (Deny to change): ${clip(one(assumed.map((q) => `${q.question} → ${q.answer}`).join("; ")), 500)}`);
+    const assumed = list(run.research?.questions).filter((q) => ["assumed", "deduced"].includes(q?.decision) && !told.has(one(q.question).toLowerCase()));
+    if (assumed.length) lines.push(`Assumed by Claude, not asked (Deny to change): ${clip(one(assumed.map((q) => `${q.decision === "deduced" ? "[deduced] " : ""}${q.question} → ${q.answer}`).join("; ")), 500)}`);
   } else {
     const last = new Map();
     for (const c of run.checks || []) last.set(c.name, c);
@@ -452,7 +480,7 @@ export function checkDataDir({ tool, input, cwd }, dataDir) {
       return process.platform === "linux" ? v : v.toLowerCase();
     };
     const target = fold(canonical(resolve(cwd || ".", path)));
-    return ["sessions", "runs", "history"].some((d) => isInside(fold(canonical(join(dataDir, d))), target)) ? reason : null;
+    return ["sessions", "runs", "history", "prefs"].some((d) => isInside(fold(canonical(join(dataDir, d))), target)) ? reason : null;
   }
   if (tool === "Bash" || tool === "PowerShell") return touchesRecords(String(input.command || ""), dataDir) ? reason : null;
   return null;
@@ -466,7 +494,7 @@ export function touchesRecords(cmd, dataDir) {
   const c = String(cmd).replaceAll("\\", "/").toLowerCase();
   const roots = [dataDir.replaceAll("\\", "/").toLowerCase().replace(/\/+$/, ""), "~/.ipayout", "$home/.ipayout", "${home}/.ipayout", "%userprofile%/.ipayout", "$env:userprofile/.ipayout"];
   const msys = roots[0].replace(/^([a-z]):/, "/$1");
-  let named = /\.ipayout\/+(sessions|runs|history)\b/.test(c);
+  let named = /\.ipayout\/+(sessions|runs|history|prefs)\b/.test(c);
   for (const r of new Set([...roots, msys])) {
     for (let i = c.indexOf(r); i >= 0 && !named; i = c.indexOf(r, i + 1)) {
       const rest = c.slice(i + r.length);
@@ -558,7 +586,7 @@ export function runGuard(raw) {
   } catch (e) {
     const tool = String(data.tool_name || "");
     let applies = false;
-    const approvals = ["run_approve", "run_unblock", "triage_approve", "ticket_draft_approve"].map((n) => `mcp__plugin_ipayout_factory__${n}`);
+    const approvals = ["run_approve", "run_unblock", "triage_approve", "ticket_draft_approve", "mode_set"].map((n) => `mcp__plugin_ipayout_factory__${n}`);
     if (approvals.includes(tool)) applies = true; // an approval must never pass because the guard failed
     else if (tool.startsWith("mcp__plugin_ipayout_ado__")) applies = ADO_WRITE.test(tool.split("__").pop());
     else if (!tool.startsWith("mcp__plugin_ipayout_")) {

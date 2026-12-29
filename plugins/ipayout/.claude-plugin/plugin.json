@@ -1,6 +1,6 @@
 {
   "name": "ipayout",
-  "version": "5.10.0",
+  "version": "5.11.0",
   "icon": ".claude-plugin/icon.png",
   "description": "AI Software Factory blueprint for Claude: one Azure Boards ticket to a tested, independently reviewed draft PR in Azure Repos — everything through Microsoft's Azure DevOps MCP with each user's own Microsoft sign-in; no credentials, git sign-in or company data in the plugin.",
   "author": {
@@ -27,10 +27,11 @@
     },
     "approval_mode": {
       "type": "string",
-      "title": "Approval mode",
-      "description": "ask = Claude asks you once before coding (plan) and once before delivering (push + draft PR). auto = no stops; Claude still stops when the critic blocks, checks fail, the review is not approved or the ticket is unclear. A human always merges the PR.",
+      "title": "Work mode",
+      "description": "ask (default) = Claude asks only critical questions (at most 3) and you approve the plan and the delivery with one click each. deduce = Claude deduces almost everything (at most 2 critical questions) and approves the plan and the delivery itself. auto = no approval clicks, questions as in ask. In every mode payout code, critic blocks and new tickets still need you, and a person merges the PR. Each user can switch any time with /ipayout:mode.",
       "options": [
         "ask",
+        "deduce",
         "auto"
       ],
       "default": "ask"

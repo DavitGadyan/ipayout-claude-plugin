@@ -323,3 +323,62 @@ test("clarifier research: required before planning; the plugin decides what is r
   assert.match(md, /Greeting text\? → proposed \*\*Hi i-payout!\*\* \(high; assumed by Claude, not asked\)/);
   assert.match(md, /\| [^|]+ \| clarifier \| research: ask_author \|/);
 });
+
+test("work mode: ask (default) or deduce — at most 2 questions, automatic plan/delivery approval, switched only by the user", async () => {
+  const { workMode } = await import("../scripts/lib/mode.mjs");
+  const { checkDataDir, touchesRecords } = await import("../scripts/guard.mjs");
+  assert.equal(call("session_get", {}).workMode, "ask", "default");
+  assert.match(call("status", {}).workMode, /^ask — only critical questions/);
+  // the option alone: deduce, or the legacy auto (no clicks, questions as in ask); a stored choice wins
+  const empty = join(tmp, "no-choice");
+  assert.deepEqual([workMode(empty, "deduce").mode, workMode(empty, "deduce").autoApprove], ["deduce", true]);
+  assert.deepEqual([workMode(empty, "auto").mode, workMode(empty, "auto").autoApprove, workMode(empty, "auto").maxQuestions], ["ask", true, 3]);
+  assert.deepEqual([workMode(empty, "${user_config.approval_mode}").mode, workMode(empty, "").autoApprove], ["ask", false]);
+  // switching: to deduce only with the user's own click; back to ask without one
+  assert.match(gate(fac("mode_set"), { mode: "deduce" }).ask, /WORK MODE → deduce[\s\S]*Payout code[\s\S]*still need your click/);
+  assert.equal(gate(fac("mode_set"), { mode: "ask" }), null);
+  assert.match(gate(fac("mode_set"), { mode: "yolo" }), /exactly "ask" or "deduce"/);
+  assert.throws(() => call("mode_set", { mode: "yolo" }), /exactly one of/);
+  const set = call("mode_set", { mode: "deduce" });
+  assert.deepEqual([set.mode, set.autoApprove, set.maxQuestions], ["deduce", true, 2]);
+  assert.equal(workMode(DATA, "ask").mode, "deduce", "the user's choice wins over the plugin option");
+  // the stored choice is the plugin's record: Claude's file and shell tools cannot change it
+  const prefs = join(DATA, "prefs", "mode.json");
+  assert.ok(checkDataDir({ tool: "Write", input: { file_path: prefs, content: "{}" } }, DATA));
+  assert.ok(touchesRecords(`echo '{"mode":"deduce"}' > ${prefs}`, DATA));
+  assert.ok(touchesRecords("echo x > ~/.ipayout/prefs/mode.json", DATA));
+  try {
+    // research: medium-confidence critical answers are deduced; only unclear critical questions are asked (≤ 2)
+    const r = startRun(97);
+    const id = r.run.id;
+    call("run_update", { runId: id, to: "discovering_repository" });
+    const q = (question, confidence, answer = "x", critical = true) => ({ question, answer, confidence, evidence: [], critical });
+    assert.throws(() => call("research_record", { runId: id, summary: "x", recommendation: "ask_author", questions: [q("A?", "low", ""), q("B?", "low", ""), q("C?", "low", "")] }), /deduce mode asks at most 2 questions — give your most reasonable answer for: C\?/);
+    const out = call("research_record", {
+      runId: id, summary: "fees", recommendation: "ask_author", repository: { name: "demo", confidence: "medium", why: "folder names" },
+      questions: [q("Which fee is shown?", "medium"), q("Is it a real bug?", "low"), q("Which payout limit?", "low", ""), q("Refund rule?", "low"), q("Button text?", "low", "Save", false)],
+    });
+    assert.deepEqual(out.questions.map((x) => x.decision), ["deduced", "asked", "asked", "deduced", "assumed"], "≤ 2 asked: the ones without an answer first");
+    assert.equal(out.mode, "deduce");
+    assert.match(out.next, /settled/, "deduce: a medium-confidence repository is taken");
+    assert.match(out.next, /Decided by Claude — please check/);
+    assert.ok(out.show.some((l) => l.startsWith("◆ deduced Which fee is shown?")));
+    const md = renderLedger(ledgerEntry(store.get(id), []));
+    assert.match(md, /Which fee is shown\? → proposed \*\*x\*\* \(medium; deduced by Claude \(deduce mode\) — please check\)/);
+    // approvals: no prompt for plan or delivery; payout code and a critic-block override still ask
+    call("run_update", { runId: id, repo: { name: "demo" }, to: "planning" });
+    call("run_update", { runId: id, plan: { summary: "fees", acceptanceCriteria: ["fee shown"], changes: ["web/fee.html"], checks: [] }, to: "awaiting_plan_approval" });
+    call("critique_record", { runId: id, stage: "plan", verdict: "block", summary: "guessed payout amount" });
+    assert.match(gate(fac("run_approve"), { runId: id, gate: "plan", summary: "x", overrideBlock: true }).ask, /overrides it/);
+    assert.throws(() => call("run_approve", { runId: id, gate: "plan", summary: "x" }), /BLOCKED/);
+    call("critique_record", { runId: id, stage: "plan", verdict: "pass", summary: "ok" });
+    assert.equal(gate(fac("run_approve"), { runId: id, gate: "plan", summary: "x" }), null, "deduce: no plan prompt");
+    const payout = { ...session(), repoConfig: { demo: { sensitive: { paths: ["web/"] } } } };
+    assert.match(checkGates({ tool: fac("run_approve"), input: { runId: id, gate: "plan", summary: "x" }, session: payout }, store, policy).ask, /PAYOUT CODE/, "payout code still asks");
+    call("run_approve", { runId: id, gate: "plan", summary: "ok" });
+    assert.deepEqual([store.get(id).approvals.plan.mode, store.get(id).approvals.plan.by], ["deduce", "deduce mode (dev@contoso.com)"]);
+  } finally {
+    call("mode_set", { mode: "ask" });
+  }
+  assert.equal(call("session_get", {}).workMode, "ask", "back to ask");
+});

@@ -6,8 +6,10 @@
 // The start method below is exactly the one of 5.6.3: npx (npx.cmd through the shell on Windows) with all input
 // and output connected straight to Claude. Do not change it without a real Microsoft sign-in on Windows.
 // Additions: a status note for /ipayout:setup (~/.ipayout/ado-mcp.json), written so that it can never stop the
-// server from starting, and — on Windows — lib/no-broker.mjs, so the sign-in opens in the browser instead of the
-// Windows account pop-up that often stays hidden and makes the sign-in wait forever (IPAYOUT_ADO_BROKER=on keeps it).
+// server from starting; — on Windows — lib/no-broker.mjs, so the sign-in opens in the browser instead of the
+// Windows account pop-up that often stays hidden and makes the sign-in wait forever (IPAYOUT_ADO_BROKER=on keeps it);
+// and lib/ado-hook.mjs (5.11), which adds the board column tools inside the server with its own sign-in
+// (IPAYOUT_ADO_BOARDS=off leaves them out). Both are preloads (NODE_OPTIONS --import); the npx start is unchanged.
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -35,11 +37,14 @@ if (!org) {
 const isWin = process.platform === "win32";
 const broker = String(process.env.IPAYOUT_ADO_BROKER || (isWin ? "off" : "on")).toLowerCase();
 const env = { ...process.env };
-if (broker === "off") {
-  // a file: URL has no spaces or quotes, so it is safe inside NODE_OPTIONS on every system
-  const hook = pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "lib", "no-broker.mjs")).href;
-  env.NODE_OPTIONS = `${env.NODE_OPTIONS || ""} --import=${hook}`.trim();
-}
+// a file: URL has no spaces or quotes, so it is safe inside NODE_OPTIONS on every system
+const preload = (file) => `--import=${pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), "lib", file)).href}`;
+const [major, minor] = process.versions.node.split(".").map(Number);
+const canPreload = major > 20 || (major === 20 && minor >= 6); // --import and module hooks
+const preloads = [];
+if (broker === "off") preloads.push(preload("no-broker.mjs"));
+if (canPreload && String(process.env.IPAYOUT_ADO_BOARDS || "on").toLowerCase() !== "off") preloads.push(preload("ado-hook.mjs"));
+if (preloads.length) env.NODE_OPTIONS = `${env.NODE_OPTIONS || ""} ${preloads.join(" ")}`.trim();
 const child = spawn(isWin ? "npx.cmd" : "npx",
   ["-y", `@azure-devops/mcp@${VERSION}`, org, "-d", "core", "work", "work-items", "repositories", "pipelines", "--authentication", "interactive", ...(/^[\w.-]+$/.test(tenant) ? ["--tenant", tenant] : [])],
   { stdio: "inherit", shell: isWin, env });

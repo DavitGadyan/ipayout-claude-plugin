@@ -77,7 +77,8 @@ Claude only finds newly installed programs after a full restart:
 ### 4. Enter the two settings
 
 When asked: **Azure DevOps organization** — the part after `dev.azure.com/` (your admin can tell you), and
-**Approval mode** — keep `ask`. Leave **Microsoft Entra tenant** empty unless the sign-in later picks the wrong
+**Work mode** — keep `ask` (only critical questions, one click for the plan and one for the delivery; `deduce` =
+fully automatic — you can switch any time with `/ipayout:mode`). Leave **Microsoft Entra tenant** empty unless the sign-in later picks the wrong
 company (guests, people in several tenants): then enter the tenant your admin gives you. Then restart Claude again
 (step 2).
 To change them later: desktop app **Plugins → ipayout → Configure**; terminal `/plugin` → ipayout.
@@ -103,7 +104,9 @@ or with the one thing to do next.
 | `/ipayout:ticket 123` | Takes ticket 123 to a draft pull request. Without a number: a dropdown, recommended ticket first, each with a short title |
 | `/ipayout:new <change>` | Creates a new work item in the ticket format below (Claude writes it, asks only critical values, you approve the draft with one click), then implements it |
 | `/ipayout:triage` | Suggests the right state for every open work item; after you approve, Claude sets them |
+| `/ipayout:board-setup` | Reads the team board and adds a missing **Doing** or **PR** column (one click; existing columns never change) |
 | `/ipayout:pr-fix <repo> <pr>` | Handles review comments and a failed build on a pull request |
+| `/ipayout:mode [ask\|deduce]` | How much Claude asks: `ask` (default — only critical questions, one click each for plan and delivery) or `deduce` (fully automatic — at most 2 questions, approvals automatic) |
 | `/ipayout:runs` | Shows, resumes or cancels unfinished work |
 | `/ipayout:history` | Shows delivered tickets, by who asked for them |
 | `/ipayout:setup` | Checks and fixes this computer and your sign-in |
@@ -133,6 +136,14 @@ your words and you accept them with the draft (one click). Money, fees, limits a
 — never guessed. Admins can add this format as an Azure
 Boards template (`/ipayout:admin`; text: `plugins/ipayout/templates/ticket-template.md`). A ticket that misses parts:
 the clarifier names them, fills minor gaps as assumptions, and asks only critical ones.
+
+## Your board
+
+Claude follows the team board — **Open → Doing → PR → Done**: work starts → the **Doing** column's state (e.g.
+Development); the pull request opens → the **PR** column's state (e.g. Code Review); a person merges → **Done**
+(keep "Complete associated work items after merging" checked). More columns and states are followed as they are. A
+board without Doing or PR: `/ipayout:board-setup` adds the column with one click (Team or Project Administrator);
+existing columns never change.
 
 ## What happens on a ticket
 

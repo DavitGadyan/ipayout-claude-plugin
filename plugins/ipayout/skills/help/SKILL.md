@@ -29,7 +29,9 @@ plain sentences (from the table below and CONVENTIONS), then continue.
    | `/ipayout:new <change>` | Creates a work item from your words, then implements it | When there is no ticket yet |
    | `/ipayout:pr-fix <repo> <pr>` | Acts on review comments and failed builds | After reviewers commented or a build failed |
    | `/ipayout:triage` | Suggests and sets the right state of every open item | When the board looks wrong |
+   | `/ipayout:board-setup` | Reads the board, adds a missing Doing or PR column (one click) | A ticket disappeared from the board |
    | `/ipayout:runs` | Shows, resumes, cancels or unblocks runs; cleanup | After an interruption |
+   | `/ipayout:mode [ask\|deduce]` | ask = only critical questions + one click each for plan and delivery; deduce = fully automatic, at most 2 questions | To get fewer questions, or to approve again yourself |
    | `/ipayout:history` | Every delivered request, by requester, from Azure Repos | To see who changed what |
    | `/ipayout:admin` | Company setup checklist | Admins, once |
    | `/ipayout:help` | This advice | Any time |

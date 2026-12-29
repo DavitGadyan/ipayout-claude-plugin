@@ -16,8 +16,10 @@ import { buildDraftFields, isApprovalId, newApprovalId, triageUpdateCall, valida
 import { isRecordOf, ledgerEntry, readLedgerDir, renderLedger, writeLedger } from "./lib/ledger.mjs";
 import { inAllowedFolders, isInside } from "./lib/paths.mjs";
 import * as G from "./lib/git.mjs";
+import { MODE_NAMES, workMode, writeModeChoice } from "./lib/mode.mjs";
 
 const settings = loadSettings();
+const wm = () => workMode(settings.dataDir); // read each time: /ipayout:mode can change it during the session
 export const PLUGIN_VERSION = (() => { try { return JSON.parse(readFileSync(join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"), "utf8")).version; } catch { return "unknown"; } })();
 const store = new RunStore(settings.dataDir);
 const policy = settings.config;
@@ -49,7 +51,9 @@ function sensitiveOf(run, files) {
 function stateRule(key, category, type) {
   const v = policy.states?.[key];
   const named = typeof v === "string" && v !== "auto" ? v : v && typeof v === "object" ? (v[type] || v["*"]) : null;
-  return named ? `"${named}" (company setting states.${key})` : `the first ${category}-category state of its type`;
+  if (named) return `"${named}" (company setting states.${key})`;
+  const column = key === "active" ? `${policy.board?.columns?.active || "Doing"} column` : `${policy.board?.columns?.review || "PR"} column`;
+  return `the board's ${key} state for its type — ado work_board_columns action targets → targets.<type>.${key}.state (the ${column}); no board tool: the first ${category}-category state${key === "review" ? " (else a state named like review)" : ""}`;
 }
 const need = (cond, msg) => { if (!cond) throw new RunError(msg); };
 const needSession = () => { need(session, "no project selected in this session — run /ipayout:start (sign in, pick organization and project)"); return session; };
@@ -124,9 +128,7 @@ const TOOLS = {
         adoServer: readAdoStatus(settings.dataDir) || { state: "unknown", note: "the ado server has not reported yet in this or an earlier session" },
         platform: process.platform,
         organization: settings.org || "not set — plugin option 'Azure DevOps organization'",
-        approvalMode: settings.approvalMode === "auto"
-          ? "auto — do not ask at plan or delivery; still stop on a critic block, failed checks, a blocked review or unclear requirements"
-          : "ask — one question at plan approval and one at delivery",
+        workMode: `${wm().describe} (${wm().source}; change with /ipayout:mode)`,
         session: session || "none — run /ipayout:start",
         policy: publicSettings(settings).policy,
         workspaceRoot: settings.workspaceRoot,
@@ -268,7 +270,18 @@ const TOOLS = {
   session_get: {
     description: "Return this session's context (organization, project, user, repositories). Read-only.",
     schema: {},
-    run() { return session || { none: true, hint: "run /ipayout:start" }; },
+    run() { return session ? { ...session, workMode: wm().mode, workModeDetail: wm().describe } : { none: true, hint: "run /ipayout:start", workMode: wm().mode }; },
+  },
+
+  mode_set: {
+    description: "Set the user's work mode (kept for this user on this computer, across sessions): 'ask' (default — only critical questions, at most 3; one click for the plan and one for the delivery) or 'deduce' (at most 2 critical questions, everything else deduced and listed for checking in the PR; plan and delivery approved automatically). Payout code, critic blocks, review blocks, board triage and new tickets still need the user in every mode. Switching to deduce is confirmed by the user in Claude Code's own prompt. Use only when the user asks for it (/ipayout:mode, /ipayout:setup).",
+    schema: { mode: { type: "string", enum: MODE_NAMES }, required: ["mode"] },
+    run(a) {
+      oneOf(a.mode, MODE_NAMES, "mode");
+      writeModeChoice(settings.dataDir, a.mode, session?.user?.email || null);
+      const m = wm();
+      return { mode: m.mode, autoApprove: m.autoApprove, maxQuestions: m.maxQuestions, describe: m.describe, note: "Takes effect at once, also for a run in progress; no restart needed." };
+    },
   },
 
   ledger_list: {
@@ -402,6 +415,7 @@ const TOOLS = {
       need(run.state === "discovering_repository" || (run.state === "blocked" && run.blockedFrom === "discovering_repository"), `research is recorded before planning, in discovering_repository (is ${run.state})`);
       const txt = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
       const arr = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
+      const mode = wm();
       const questions = arr(a.questions).slice(0, 8).map((q) => {
         const confidence = ["high", "medium", "low"].includes(q?.confidence) ? q.confidence : "low";
         const evidence = arr(q?.evidence).map((e) => txt(e, 200)).filter(Boolean).slice(0, 5);
@@ -411,15 +425,28 @@ const TOOLS = {
         // compliance questions that are not clear are always critical, whatever the model said
         const answered = confidence === "high" && evidence.length > 0 && !!answer;
         const critical = !answered && (q?.critical === true || RISKY_QUESTION.test(question));
-        const decision = answered ? "answered" : critical || !answer ? "asked" : "assumed";
+        let decision = answered ? "answered" : critical || !answer ? "asked" : "assumed";
+        // deduce mode: a critical question is asked only when it is really unclear (low confidence or no answer)
+        if (mode.mode === "deduce" && decision === "asked" && answer && confidence !== "low") decision = "deduced";
         return {
           question, answer, confidence, evidence, critical, decision,
           alternatives: arr(q?.alternatives).map((x) => txt(x, 200)).filter(Boolean).slice(0, 2),
           recommend: decision === "asked" ? "ask_author" : "answer",
         };
       }).filter((q) => q.question);
-      const asked = questions.filter((q) => q.decision === "asked");
-      need(asked.length <= 3, `${asked.length} questions would be asked — at most 3: merge related critical questions, and decide the less important ones yourself (critical: false, with your answer) — they are listed as assumptions in the plan approval`);
+      let asked = questions.filter((q) => q.decision === "asked");
+      if (mode.mode === "deduce" && asked.length > mode.maxQuestions) {
+        // keep the questions without any answer first; deduce the rest from their answers
+        const keep = new Set([...asked].sort((x, y) => Number(!!x.answer) - Number(!!y.answer)).slice(0, mode.maxQuestions));
+        for (const q of asked) {
+          if (keep.has(q)) continue;
+          need(q.answer, `deduce mode asks at most ${mode.maxQuestions} questions — give your most reasonable answer for: ${q.question}`);
+          q.decision = "deduced";
+          q.recommend = "answer";
+        }
+        asked = questions.filter((q) => q.decision === "asked");
+      }
+      need(asked.length <= mode.maxQuestions, `${asked.length} questions would be asked — at most ${mode.maxQuestions}: merge related critical questions, and decide the less important ones yourself (critical: false, with your answer) — they are listed as assumptions in the plan approval`);
       const recommendation = asked.length ? "ask_author" : "proceed";
       const r = a.repository && typeof a.repository === "object" ? a.repository : {};
       run.research = {
@@ -429,21 +456,26 @@ const TOOLS = {
         missing: arr(a.missing).map((x) => txt(x, 60)).filter(Boolean).slice(0, 6), // gaps in the ticket format
       };
       store.save(run);
-      store.audit(run.id, { actor: "clarifier", event: "research", questions: questions.length, asked: asked.length, assumed: questions.filter((q) => q.decision === "assumed").length, recommendation, repository: run.research.repository?.name || null });
+      store.audit(run.id, { actor: "clarifier", event: "research", mode: mode.mode, questions: questions.length, asked: asked.length, assumed: questions.filter((q) => q.decision === "assumed").length, deduced: questions.filter((q) => q.decision === "deduced").length, recommendation, repository: run.research.repository?.name || null });
       const s = session;
       // the repository is settled by one session repository, or by the research with high confidence (the plan
       // approval prompt names it, so a wrong one is still caught with one Deny); a repo: tag is checked by the skill
       const research = run.research.repository;
       const settled = s?.repos?.length === 1 ? s.repos[0].name
-        : research?.confidence === "high" && s?.repos?.some((x) => sameRepo(x.name, research.name)) ? research.name : null;
-      const lines = questions.map((q) => `${q.decision === "answered" ? "✔" : q.decision === "assumed" ? "◐ assumed" : "? ask"} ${q.question} → ${q.answer || "-"}`);
+        : (research?.confidence === "high" || (mode.mode === "deduce" && research?.confidence === "medium")) && s?.repos?.some((x) => sameRepo(x.name, research.name)) ? research.name : null;
+      const mark = { answered: "✔", assumed: "◐ assumed", deduced: "◆ deduced", asked: "? ask" };
+      const lines = questions.map((q) => `${mark[q.decision]} ${q.question} → ${q.answer || "-"}`);
+      const checkLater = mode.autoApprove
+        ? "they go into the PR description under 'Decided by Claude — please check' (no plan prompt in this mode)"
+        : "the user can change it at plan approval";
       return {
         recommendation, repository: research, sections: run.research.sections, questions, missing: run.research.missing,
         ...(run.research.missing.length ? { format: `The ticket lacks: ${run.research.missing.join(", ")} (CONVENTIONS 'Ticket format') — say so in one line.` } : {}),
         show: lines,
+        mode: mode.mode,
         next: asked.length || !settled
-          ? `Show 'show' (one line each: ✔ answered from evidence, ◐ assumed — the user can change it at plan approval). Then ONE AskUserQuestion with ONLY: the repository question${settled ? " (not needed: settled)" : " first (recommended repository first, its reason; skip it when the ticket's repo: tag names a session repository)"} and the ${asked.length} critical question(s) marked '? ask' — also in auto mode. Per question: options = the researched answer (description: its evidence in one line), its alternatives, and ALWAYS 'Ask the ticket author' — '(Recommended)' on 'Ask the ticket author'. Never ask about '✔' or '◐' items. Accepted answers → plan clarifications {question, answer, by: '<user>'}; any 'Ask the ticket author' → CONVENTIONS 'Questions to the ticket author' (only the asked questions, with the researched answers as proposals).`
-          : `No questions to ask. Show 'show' (one line each: ✔ answered from evidence, ◐ assumed — the user can change it at plan approval) and that the repository is ${settled}; then continue to the plan. Answered and assumed items are already recorded — the plan approval prompt lists the assumptions.`,
+          ? `Show 'show' (one line each: ✔ answered from evidence, ◐ assumed / ◆ deduced — ${checkLater}). Then ONE AskUserQuestion with ONLY: the repository question${settled ? " (not needed: settled)" : " first (recommended repository first, its reason; skip it when the ticket's repo: tag names a session repository)"} and the ${asked.length} critical question(s) marked '? ask' — in every mode. Per question: options = the researched answer (description: its evidence in one line), its alternatives, and ALWAYS 'Ask the ticket author' — '(Recommended)' on 'Ask the ticket author'. Never ask about '✔', '◐' or '◆' items. Accepted answers → plan clarifications {question, answer, by: '<user>'}; any 'Ask the ticket author' → CONVENTIONS 'Questions to the ticket author' (only the asked questions, with the researched answers as proposals).`
+          : `No questions to ask. Show 'show' (one line each: ✔ answered from evidence, ◐ assumed / ◆ deduced — ${checkLater}) and that the repository is ${settled}; then continue to the plan. These items are already recorded${mode.autoApprove ? "" : " — the plan approval prompt lists the assumptions"}.`,
       };
     },
   },
@@ -464,8 +496,10 @@ const TOOLS = {
         else need(crit.diff === hashDiff(run), "the code changed after the delivery critique — run the critic again");
         need(crit.verdict !== "block" || a.overrideBlock === true, `the critic BLOCKED the ${a.gate}: ${crit.summary}. Show this to the user; only continue with overrideBlock=true if they explicitly accept it`);
       }
-      if (settings.approvalMode === "auto") need(run.critique?.[a.gate]?.verdict !== "block", "auto mode never overrides a critic block — ask the user");
-      const approval = { by: settings.approvalMode === "auto" ? `auto mode (${me(run)?.email || "signed-in user"})` : me(run)?.email || "the signed-in Azure DevOps user", mode: settings.approvalMode, at: new Date().toISOString(), summary: a.summary, ...(a.gate === "delivery" && Array.isArray(a.reviewers) ? { reviewers: a.reviewers.slice(0, 10) } : {}) };
+      const m = wm();
+      const autoName = m.mode === "deduce" ? "deduce" : "auto";
+      if (m.autoApprove) need(run.critique?.[a.gate]?.verdict !== "block" || a.overrideBlock === true, `${autoName} mode never overrides a critic block by itself — show the critic's points and ask the user`);
+      const approval = { by: m.autoApprove ? `${autoName} mode (${me(run)?.email || "signed-in user"})` : me(run)?.email || "the signed-in Azure DevOps user", mode: m.autoApprove ? autoName : "ask", at: new Date().toISOString(), summary: a.summary, ...(a.gate === "delivery" && Array.isArray(a.reviewers) ? { reviewers: a.reviewers.slice(0, 10) } : {}) };
       if (a.gate === "plan") {
         run.approvals.plan = approval;
         // one branch per run: a ticket that had an earlier (cancelled) run gets -r2, -r3, …

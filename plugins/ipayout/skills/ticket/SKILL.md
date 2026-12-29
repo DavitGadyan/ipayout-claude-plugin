@@ -40,7 +40,7 @@ Report only what tools returned.
    repository or an unclear purpose — and not clear; at most 3). Show its `show` lines (one per question); when the
    ticket lacks parts of the **Ticket format** (`format`), say so in one line. Then:
    - **nothing to ask** (the usual case) → no dialog; continue to the plan;
-   - otherwise **one AskUserQuestion** (the tool's `next` says how), also in auto mode, with ONLY the asked questions
+   - otherwise **one AskUserQuestion** (the tool's `next` says how), in every mode, with ONLY the asked questions
      — plus the repository question when neither the `repo:` tag, a single session repository nor the research
      (high confidence) settles it. Per question: the researched answer (description = its evidence), its
      alternatives, and **always "Ask the ticket author"** ("(Recommended)" on it). Never ask about ✔ or ◐ items —
@@ -63,13 +63,15 @@ Report only what tools returned.
    `sensitive.paths` are **payout code**: name them in the plan. Launch **ipayout:critic** (stage plan) →
    `critique_record`. Show the plan and the critic's points, then call `run_approve gate: plan` — **Claude Code shows
    the stored plan in its own prompt and the user clicks Allow** (one click; no question dialog). Deny → ask what to
-   change (Change plan / Cancel). In auto mode there is no prompt, except for payout code or a critic block (the
-   plugin always asks then).
+   change (Change plan / Cancel). Without approval prompts (work mode **deduce**, or the option `auto`) there is no
+   prompt: show the plan in a few lines and continue at once — except for payout code or a critic block (the plugin
+   always asks then).
 5. **Start in Azure DevOps** (the answers are recorded automatically and prove the user's write access):
    - `ado` `repo_create_branch` (branchName = `plannedBranch`, source = default branch);
-   - `ado` `wit_work_item_write` update: State = first **InProgress**-category state of the type (from
-     `get_type`) **only if its current state is in the Proposed category** — an item already further (QA Testing,
-     Doing, …) keeps its state, never moved back; add tag `claude-active`; AssignedTo = the signed-in user (already
+   - `ado` `wit_work_item_write` update: State = the board's **active** state for the type (session board targets
+     from `/ipayout:start`, else `ado` `work_board_columns` action `targets` — the **Doing** column's state; without
+     board data: the first **InProgress**-category state) **only if its current state is in the Proposed category** —
+     an item already further (QA Testing, Doing, …) keeps its state, never moved back; add tag `claude-active`; AssignedTo = the signed-in user (already
      the user → leave it). If the session has no user yet, do the state/tag update first and then assign to the
      `System.ChangedBy` uniqueName from its response — that is the signed-in user as Azure DevOps reports it (never
      git config, never a guess). `run_approve` tells you which.
@@ -77,8 +79,8 @@ Report only what tools returned.
    **Board check** (after this move and after the move to review in step 10): read `System.BoardColumn` from the
    update's response (or `wit_work_item` get). Empty, or still the column it had before (e.g. "Open") → the board
    has no column for that state, so the card is hidden. Tell the user in one line, without stopping the run:
-   "#<id> is now **<state>**, but your board has no column for it, so the card is hidden. Fix once (1 minute):
-   Board settings → Columns → add **In Progress** mapped to **<state>** — or run `/ipayout:admin`."
+   "#<id> is now **<state>**, but your board has no column for it, so the card is hidden — `/ipayout:board-setup`
+   adds the column (one click)."
 6. **Build** — `factory` `workspace_prepare` → `ado` `repo_file` list_directory (recursive, version = planned
    branch, versionType Branch; if the repo's `.ipayout.json` lists `paths`, list only those folders and also fetch
    `/.ipayout.json` and `/CLAUDE.md`) → `ado` `repo_file` get_content for every listed file (same version; skip binaries)
@@ -103,24 +105,28 @@ Report only what tools returned.
    user clicks Allow** (one click). Deny → AskUserQuestion: Change reviewers (multiSelect of the candidates with where
    each came from; "Other" to type a name, resolved with `ado` `core_get_identity_ids`) / Fix first / Not yet, then
    approve again. **No candidate at all** (new repo, the user is its only contributor) → ask "Who should review the
-   PR?" first, even in auto mode. Never open a PR without a reviewer.
+   PR?" first, in every mode. Never open a PR without a reviewer.
 10. **Deliver** — `factory` `delivery_files` (adds the change record; returns the changed files) → `ado`
     `repo_file_write` for each file, one at a time, with `content: "@ipayout:file"` — **never paste file contents**;
     the plugin inserts the exact reviewed file; if the guard blocks a write, stop and show its message (never paste
     the content instead) → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
     `isDraft: true`, source = run branch, target = default branch, title `#<id> <title>`, `workItems: "<id>"`,
     description (ticket, changes, checks with exit codes, review, critic points, risks, run id, where the change
-    record is). Payout code → `labels: ["<sensitive.label, default payout-code>"]` (the plugin refuses the PR
+    record is) and, when the research has ◐ assumed or ◆ deduced items, a section **Decided by Claude — please
+    check** listing each `question → answer` (deduced ones first). Payout code → `labels: ["<sensitive.label, default payout-code>"]` (the plugin refuses the PR
     without it) and a "⚠ Touches payout code: <files>" section.
-    Reviewers = the people chosen in step 9 (auto mode: the defaults). Look each one up with
+    Reviewers = the people chosen in step 9 (without approval prompts: the defaults). Look each one up with
     `ado` `core_get_identity_ids`, add them (`repo_pull_request_write` update_reviewers, add, `reviewerIds`) and
     @mention them in a PR comment (`repo_pull_request_thread_write` create; for a history-based default add
     "chosen from recent activity in this repo"). Adding fails → show the Azure DevOps error and stop; the factory
     refuses to move on until at least one reviewer is recorded on the PR.
-    `run_update to: updating_work_item`. Ticket: State = first **Resolved**-category state if the type has one and
-    the item is not already in a Resolved or later state (never moved back), tags `-claude-active +in-review`, comment
-    with the PR link (`wit_work_item_write`, `wit_work_item_comment_write`).
-    Board check as in step 5 (column **In Review** mapped to that state).
+    `run_update to: updating_work_item`. Ticket: State = the board's **review** state for the type (board targets —
+    the **PR** column's state, e.g. Code Review) unless the item is already in that column or a later one (never moved
+    back); no review state → keep the state. Tags `-claude-active +in-review`, comment with the PR link
+    (`wit_work_item_write`, `wit_work_item_comment_write`). Board check as in step 5.
+    **Done comes from the merge:** the PR is linked to the ticket, so when a person completes it with **Complete
+    associated work items after merging** checked (the default), Azure DevOps moves the ticket to the board's **done**
+    state itself. Say so in the PR description ("Merging completes #<id> → <done state>") and in the final message.
     **Audit record to the ticket:** `factory` `audit_export` → `ado` `wit_work_item_attachment_upload` with exactly
     its `upload.input` (content `"@ipayout:audit"` — the plugin inserts the record) → `wit_work_item_attachment_link`
     with the URL the plugin reports. `run_update to: completed` → show `factory` `run_get` report verbatim.

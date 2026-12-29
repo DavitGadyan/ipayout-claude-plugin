@@ -136,8 +136,9 @@ export function handlePostToolUse(data, settings = loadSettings()) {
   if (tool.startsWith(ADO) && session && !data.interrupted) {
     const board = captureBoard(session, tool, input, data.tool_response);
     if (board.patch) updateSession(settings.dataDir, sid, () => board.patch);
-    for (const e of board.events) if (isApprovalId(e.log)) { const { log, ...event } = e; store.audit(log, event); }
+    for (const e of board.events) if (isApprovalId(e.log) || /^board-[0-9a-f]{16}$/.test(String(e.log))) { const { log, ...event } = e; store.audit(log, event); }
     out.notes.push(...board.notes);
+    out.warnings.push(...(board.warnings || []));
   }
 
   if (tool.startsWith(ADO) && session) recordAuditAttachment(store, tool, input, data.tool_response, out);
