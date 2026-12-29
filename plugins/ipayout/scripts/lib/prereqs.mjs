@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 export const ADO_MCP_PACKAGE = "@azure-devops/mcp";
 export const ADO_MCP_VERSION = "2.11.1";
-export const ADO_MCP_DOMAINS = ["core", "work", "work-items", "repositories"];
+export const ADO_MCP_DOMAINS = ["core", "work", "work-items", "repositories", "pipelines"];
 export const MIN_NODE_MAJOR = 20;
 
 const PLATFORM = process.platform;

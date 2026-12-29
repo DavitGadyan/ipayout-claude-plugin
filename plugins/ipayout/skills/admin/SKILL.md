@@ -26,7 +26,18 @@ Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md` and `${CLAUDE_PLUGIN_ROOT}
    Cards in those states show up again at once. Offer to re-check. (The plugin cannot change board settings itself:
    Microsoft's Azure DevOps MCP server has no tool for it.)
 4. **Repositories** — for each session repository, check `.ipayout.json` on the default branch (`ado` `repo_file`
-   action `get_content`). Missing → show the template: `{"checks":[{"name":"tests","run":"<test command>","cwd":"."}],
-   "reviewers":["<lead email>"]}` and say it is committed by the team (normal PR), not by Claude.
+   action `get_content`). Missing → show the template and say it is committed by the team (normal PR), not by Claude:
+   `{"paths":["src/"], "checks":[{"name":"tests","run":"<test command>","windows":"<cmd.exe variant, if different>","cwd":"."}],
+   "reviewers":["<lead email>"], "sensitive":{"paths":["src/Payouts/"],"reviewers":["<payout lead email>"],"label":"payout-code"},
+   "maxFiles":400}`. **Payout code:** `sensitive.paths` makes Claude always ask before planning and delivering such
+   changes and label the PR; to make two approvals mandatory, add a branch policy on the default branch:
+   Repos → Branches → … → Branch policies → **Automatically included reviewers** → the payout group, **Required**,
+   path filter `/src/Payouts/*` — and **Require a minimum number of reviewers: 2**. Azure DevOps enforces it.
+   **Empty repository** (no default branch): Repos → **Initialize** (add a README), then add `.ipayout.json` and
+   `CLAUDE.md` (template: `${CLAUDE_PLUGIN_ROOT}/templates/CLAUDE.md.template`) by a normal PR.
+   **Process states:** if the category rule picks the wrong state (e.g. "DEV Testing" instead of "Development"), set
+   `states.active` / `states.review` in the company's `config.json` (a name, or `{"<type>": "<state>"}`).
 5. **Roll-out** — explain: users install the plugin (or managed settings install it), enter the organization once and
    sign in themselves each session. No credentials are distributed.
+
+Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

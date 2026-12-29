@@ -13,10 +13,21 @@ DevOps: nothing about an organization, project, user or credential is built in.
   server as *you*. No tokens, no PATs, no git credentials, no app registration; the sign-in ends with the session.
 - **Strict access.** You pick a project you can access; every step is limited to it, your repositories, the folders
   the repo allows and the ticket you approved. Create, delete, vote and merge are blocked by code.
-- **You decide twice.** You approve the plan and the delivery. A **critic** agent challenges both; an independent
-  **reviewer** agent checks the real code.
+- **Researched before you are asked.** A **clarifier** agent reads the ticket, finds the repository and the code it
+  is about, and proposes an evidence-backed answer to every open question. Clear answers are recommended; unclear
+  ones recommend asking the ticket author (an @mention — Azure DevOps emails them). That option is always there.
+- **You decide twice.** You approve the plan and the delivery, one click each. A **critic** agent challenges both;
+  an independent **reviewer** agent checks the real code.
 - **Nothing claimed that didn't happen.** Ticket states, commits and the PR are recorded from Azure DevOps's own
-  answers; every request gets a change record and an audit trail.
+  answers.
+- **Everyone sees who changed what.** Each PR carries a change record with a full timeline, each ticket gets its run's
+  audit record, and `/ipayout:history` reads everyone's records from Azure Repos.
+- **One click per approval, enforced.** Plan and delivery are approved in Claude Code's own prompt (built from the
+  stored plan, not Claude's words). Payout code always needs your explicit approval and gets a `payout-code` label.
+- **Built for teams.** A ticket is claimed the moment someone picks it; open PRs touching the same files are flagged;
+  failed PR builds are read by `/ipayout:pr-fix`.
+
+Spec compliance, item by item: [docs/SPEC_COMPLIANCE.md](docs/SPEC_COMPLIANCE.md).
 
 Process map: open [docs/ipayout-phase1-architecture.html](docs/ipayout-phase1-architecture.html) in a browser.
 
@@ -41,7 +52,8 @@ Linux tabs, copy buttons, printable).
 ## For the company admin (once)
 - The Azure DevOps organization must be connected to Microsoft Entra ID (company orgs normally are).
 - In each product repository add `.ipayout.json` — which folders tickets may change and the check commands
-  (reviewers are chosen per PR: Claude asks who should review and offers people from Azure DevOps):
+  (PR reviewers: from the file's `reviewers`, the ticket's author and people who recently changed the same code —
+  shown in the delivery prompt, Deny to change them):
   ```json
   { "paths": ["src/"], "checks": [{ "name": "tests", "run": "npm ci && npm test", "cwd": "." }] }
   ```
@@ -51,19 +63,22 @@ Linux tabs, copy buttons, printable).
 ## Commands
 | Command | What it does |
 |---|---|
-| `/ipayout:start` | Microsoft sign-in, pick a project you can access, limit the session to it |
+| `/ipayout:start` | Microsoft sign-in, pick a project you can access, then pick a ticket from a dropdown |
 | `/ipayout:board` | Your tickets, unassigned ones (also off-board and Tasks), work in progress, answered questions, draft PRs |
-| `/ipayout:ticket [id]` | One ticket → approved plan → tested, reviewed draft PR (no id: your tickets first, then unassigned) |
+| `/ipayout:ticket [id]` | One ticket → approved plan → tested, reviewed draft PR (no id: a dropdown, recommended ticket first) |
 | `/ipayout:new <change>` | Create a work item (you choose type and assignee, approve the draft), then implement it |
 | `/ipayout:triage` | Suggest the right state for every open work item; you approve; Claude sets them |
-| `/ipayout:pr-fix <repo> <pr>` | Act on PR review comments |
+| `/ipayout:pr-fix <repo> <pr>` | Act on PR review comments and failed builds |
 | `/ipayout:runs` · `/ipayout:history` | Run audit trail, resume/cancel · every request by requester |
 | `/ipayout:setup` · `/ipayout:admin` | Install and check everything · company setup checklist |
+| `/ipayout:help` | Not sure what to do next? It looks at where you are and recommends the next step |
+
+Every command ends with the natural next step (a dropdown when you choose) and a pointer to `/ipayout:help`.
 
 ## Good to know
 - Changes are delivered by creating or updating **text files**; deleting, renaming or binary files are left to a person.
-- **Approval mode** (plugin setting): *ask* (default) = one question before coding and one before delivery;
-  *auto* = no stops, except when the critic blocks, checks fail, the review isn't approved or the ticket is unclear
-  (reviewer = the ticket's author). In *ask* mode Claude also asks **who should review**, with people from Azure DevOps.
+- **Approval mode** (plugin setting): *ask* (default) = one click before coding and one before delivery, in Claude
+  Code's own prompt; *auto* = no stops, except for payout code, when the critic blocks, checks fail, the review isn't
+  approved or a question is unclear (clear researched answers are accepted and listed in the plan).
 - Claude never publishes, approves or merges a PR.
 - Tests: `node --test plugins/ipayout/tests/*.test.mjs` (CI runs them on Windows, macOS and Linux).

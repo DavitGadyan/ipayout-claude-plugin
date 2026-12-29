@@ -89,8 +89,12 @@ export function capture(run, toolName, input = {}, response) {
   }
 
   if (name === "wit_work_item_comment_write" && Number(input.workItemId) === Number(run.workItemId)) {
-    ev.workItem.push({ at: now(), ok: !failed, comment: true, stage: run.state });
-    return `ticket #${run.workItemId} comment ${failed ? "FAILED" : "added"}`;
+    const m = mentionsOf(input, objs, failed);
+    ev.workItem.push({ at: now(), ok: !failed, comment: true, commentId: objs.find((o) => o?.id && "text" in o)?.id, stage: run.state, ...(m.asked.length ? { mentioned: m.asked.filter((e) => !m.missed.includes(e)), notMentioned: m.missed } : {}) });
+    if (failed) return `ticket #${run.workItemId} comment FAILED`;
+    if (m.missed.length) return { what: `ticket #${run.workItemId} comment added — @mention NOT resolved for ${m.missed.join(", ")}`, tell: `⚠ the question comment on #${run.workItemId} did NOT notify ${m.missed.join(", ")}: Azure DevOps does not know that address, so nobody was emailed. Tell the user and ask whom to ask instead (a work email), then post the questions again.` };
+    if (m.asked.length) return { what: `ticket #${run.workItemId} comment added — @mention resolved for ${m.asked.join(", ")}`, note: `the comment on #${run.workItemId} @mentions ${m.asked.join(", ")} — Azure DevOps emails them a link to the ticket.` };
+    return `ticket #${run.workItemId} comment added`;
   }
 
   if (name === "repo_file" && run.state === "preparing_workspace" && strip(input.version) === run.plannedBranch) {
@@ -104,6 +108,12 @@ export function capture(run, toolName, input = {}, response) {
     if (input.action === "get_content" && !failed) {
       const text = responseTexts(response).join("");
       return { importFile: { path: input.path, content: text }, what: `imported ${input.path}` };
+    }
+    // the repository has no rules file: only Azure DevOps' own "not found" answer counts
+    if (input.action === "get_content" && failed && /^\/?\.ipayout\.json$/.test(String(input.path || ""))
+      && /TF401174|could not be found|not found|does not exist|404/i.test(JSON.stringify(response ?? ""))) {
+      ev.repoConfigAbsent = { at: now() };
+      return "the branch has no .ipayout.json (Azure DevOps: not found)";
     }
   }
 
@@ -235,11 +245,52 @@ export function captureBoard(session, toolName, input = {}, response, at = now()
     }
   }
 
+  // a repository's .ipayout.json as Azure Repos returned it (payout paths for the plan approval prompt)
+  const sessionRepo = (session.repos || []).find((r) => [r.name, r.id].filter(Boolean).some((x) => lc(x) === lc(input.repositoryId || input.repository)));
+  const onDefault = !input.version || lc(String(input.version).replace(/^refs\/heads\//, "")) === lc(String(sessionRepo?.defaultBranch || "").replace(/^refs\/heads\//, ""));
+  if (name === "repo_file" && input.action === "get_content" && !failed && sessionRepo && onDefault && /^\/?\.ipayout\.json$/.test(String(input.path || ""))) {
+    const repo = lc(sessionRepo.name);
+    try {
+      const conf = JSON.parse(responseTexts(response).join(""));
+      if (repo && conf && typeof conf === "object") {
+        patch.repoConfig = { ...(session.repoConfig || {}), [repo]: { sensitive: conf.sensitive && Array.isArray(conf.sensitive.paths) ? { paths: conf.sensitive.paths.map(String).slice(0, 50), label: conf.sensitive.label || "payout-code" } : null, at } };
+      }
+    } catch { /* not JSON: ignored */ }
+  }
+
   if (Object.keys(patch).length) out.patch = patch;
   return out;
 }
 
+/** A change record read from Azure Repos (`/changes/…/*.md`) → its machine-readable entry, or null. */
+export function changeRecordIn(input, response, ledgerDir = "changes", parse) {
+  if (input.action !== "get_content" || isError(response)) return null;
+  const path = String(input.path || "").replace(/^\/+/, "");
+  if (!path.startsWith(`${ledgerDir}/`) || !path.endsWith(".md")) return null;
+  if (input.version && !/^(refs\/heads\/)?(main|master|develop|trunk)$/i.test(String(input.version))) return null; // merged records only
+  let entry = null;
+  try { entry = parse(responseTexts(response).join("")); } catch { return null; } // a malformed record is ignored
+  return entry?.runId ? { ...entry, repository: entry.repository || input.repositoryId || null, file: path } : null;
+}
+
 /** Azure DevOps identity field → {name, email}; accepts the object form or "Name <email>". */
+const GUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+/**
+ * Which `@<email>` mentions in a comment really became Azure DevOps mentions (and so an email)?
+ * The MCP replaces a known address with `@<identity id>` (Markdown) or a data-vss-mention link (HTML); an unknown one
+ * stays as escaped text. Judged from the comment Azure DevOps stored, not from what Claude sent.
+ */
+export function mentionsOf(input, objs, failed) {
+  const asked = [...new Set([...String(input.text ?? "").matchAll(/@<([^<>\s]+@[^<>\s]+)>/g)].map((x) => x[1].toLowerCase()))];
+  if (!asked.length || failed) return { asked, missed: [] };
+  const c = objs.find((o) => o && typeof o.text === "string") || {};
+  const stored = `${c.text || ""} ${c.renderedText || ""}`;
+  const ids = new Set([...stored.matchAll(new RegExp(`@<(${GUID})>|data-vss-mention="version:[\\d.]+,(${GUID})"`, "gi"))].map((x) => (x[1] || x[2]).toLowerCase()));
+  // a still-visible address was not resolved; if all resolved, the stored text has as many identities as addresses
+  const missed = asked.filter((e) => stored.toLowerCase().includes(e));
+  return { asked, missed: ids.size >= asked.length ? [] : missed.length ? missed : asked.slice(ids.size) };
+}
+
 export function identityOf(v) {
   if (!v) return null;
   if (typeof v === "object") return v.uniqueName ? { name: v.displayName || v.uniqueName, email: v.uniqueName } : null;

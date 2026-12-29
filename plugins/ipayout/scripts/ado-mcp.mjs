@@ -15,6 +15,9 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const VERSION = "2.11.1"; // keep equal to ADO_MCP_VERSION in lib/prereqs.mjs (a test checks it)
 const raw = String(process.env.IPAYOUT_ADO_ORG || "").trim();
 const org = raw.startsWith("${") ? "" : raw;
+// optional: the Microsoft Entra tenant of the organization (guests and people in several tenants)
+const rawTenant = String(process.env.IPAYOUT_ADO_TENANT || "").trim();
+const tenant = rawTenant.startsWith("${") ? "" : rawTenant;
 
 async function note(status) {
   try {
@@ -38,7 +41,7 @@ if (broker === "off") {
   env.NODE_OPTIONS = `${env.NODE_OPTIONS || ""} --import=${hook}`.trim();
 }
 const child = spawn(isWin ? "npx.cmd" : "npx",
-  ["-y", `@azure-devops/mcp@${VERSION}`, org, "-d", "core", "work", "work-items", "repositories", "--authentication", "interactive"],
+  ["-y", `@azure-devops/mcp@${VERSION}`, org, "-d", "core", "work", "work-items", "repositories", "pipelines", "--authentication", "interactive", ...(/^[\w.-]+$/.test(tenant) ? ["--tenant", tenant] : [])],
   { stdio: "inherit", shell: isWin, env });
 for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => child.kill(sig));
 note({ state: "started", signIn: broker === "off" ? "browser" : "Windows account pop-up or browser" });

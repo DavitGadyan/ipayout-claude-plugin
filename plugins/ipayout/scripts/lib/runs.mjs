@@ -34,11 +34,11 @@ const NEXT = {
   running_checks: ["implementing", "reviewing"],
   reviewing: [], // only through recordReview()
   changes_requested: ["implementing", "running_checks"],
-  awaiting_delivery_approval: ["implementing"], // -> pushing_branch only through git_push
+  awaiting_delivery_approval: ["implementing"], // -> pushing_branch only through delivery_files
   pushing_branch: [],
   creating_pull_request: ["updating_work_item"],
   updating_work_item: ["completed"],
-  blocked: ["analyzing_requirements", "planning", "implementing", "reviewing", "awaiting_delivery_approval", "creating_pull_request", "updating_work_item"],
+  blocked: [], // back only to the state it was blocked from (external blocks), see transition(); review blocks: run_unblock
   completed: [], failed: [], cancelled: [],
 };
 const ANYTIME = ["blocked", "failed", "cancelled"];
@@ -98,8 +98,10 @@ export class RunStore {
     const existing = this.list({ active: true }).find((r) => r.workItemId === workItemId && r.kind === kind);
     if (existing) return { run: existing, resumed: true };
     const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    let id = `wi${workItemId}-${kind === "ticket" ? "" : "fix-"}${stamp}`;
+    for (let n = 2; existsSync(this.file(id)); n++) id = `wi${workItemId}-${kind === "ticket" ? "" : "fix-"}${stamp}-${n}`; // never overwrite an earlier run
     const run = {
-      id: `wi${workItemId}-${kind === "ticket" ? "" : "fix-"}${stamp}`,
+      id,
       kind, workItemId, title, org, project, user, prId: prId ?? null,
       created: new Date().toISOString(),
       state: kind === "ticket" ? "analyzing_requirements" : "planning",
@@ -112,18 +114,28 @@ export class RunStore {
     return { run, resumed: false };
   }
 
-  /** Validated state transition. `force` is for internal gate-controlled moves only. */
-  transition(run, to, { actor = "agent", reason = "", force = false } = {}) {
+  /**
+   * Validated state transition. `force` is for internal gate-controlled moves only.
+   * `blocked` remembers where it came from (`blockedFrom`) and why (`blockKind`): an "external" block (Azure DevOps,
+   * permissions, questions to the author) returns only to that same state; a "review" block (review limit, needs
+   * human review) leaves only through run_unblock (confirmed by the user) or cancel — never straight on to review,
+   * delivery or the pull request.
+   */
+  transition(run, to, { actor = "agent", reason = "", force = false, blockKind = "external" } = {}) {
     if (!STATES.includes(to)) throw new RunError(`unknown state: ${to}`);
     if (TERMINAL.includes(run.state)) throw new RunError(`run ${run.id} is ${run.state}; start a new run`);
-    const allowed = [...(NEXT[run.state] || []), ...ANYTIME];
+    const back = run.state === "blocked" && run.blockKind === "external" && run.blockedFrom ? [run.blockedFrom] : [];
+    const allowed = [...(NEXT[run.state] || []), ...back, ...ANYTIME].filter((s) => !(run.state === "blocked" && s === "blocked"));
     if (!force && !allowed.includes(to)) {
-      throw new RunError(`cannot go from ${run.state} to ${to}. Allowed: ${allowed.join(", ")}`);
+      const hint = run.state === "blocked" && run.blockKind === "review" ? " (a review block is lifted only by the user: factory run_unblock, or cancel)" : "";
+      throw new RunError(`cannot go from ${run.state} to ${to}. Allowed: ${allowed.join(", ")}${hint}`);
     }
+    if (to === "blocked") { run.blockedFrom = run.state; run.blockKind = blockKind; }
     run.history.push({ from: run.state, to, actor, reason, at: new Date().toISOString() });
-    this.audit(run.id, { actor, event: "transition", from: run.state, to, reason });
+    this.audit(run.id, { actor, event: "transition", from: run.state, to, reason, ...(to === "blocked" ? { blockKind } : {}) });
     run.state = to;
     if (to === "blocked" || to === "failed") run.error = reason || run.error;
+    if (run.state !== "blocked") { delete run.blockedFrom; delete run.blockKind; }
     return this.save(run);
   }
 

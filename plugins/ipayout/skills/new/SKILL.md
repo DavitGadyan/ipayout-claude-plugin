@@ -31,3 +31,5 @@ Show "Signed in as <name> <email>" (from the session).
    answer (a blocked or failed create: show the message, stop — never retry or create it another way).
 7. Assigned to the user or unassigned → continue with the `/ipayout:ticket <new id>` procedure from step 1 (the
    ticket's author is the user). Assigned to someone else → stop: "Created #<id> for <person>".
+
+Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

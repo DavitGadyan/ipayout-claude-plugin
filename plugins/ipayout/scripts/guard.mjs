@@ -6,15 +6,16 @@
 import { existsSync, lstatSync, readFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { loadSettings } from "./lib/settings.mjs";
-import { EDITABLE, RunStore } from "./lib/runs.mjs";
+import { PLUGIN_ROOT, loadConfig, loadSettings } from "./lib/settings.mjs";
+import { EDITABLE, RunStore, TERMINAL } from "./lib/runs.mjs";
 import { consumeOnce, readSession } from "./lib/session.mjs";
 import { checkCreate, checkRunTicketRead, checkRunUpdate, checkTriageUpdate } from "./lib/approvals.mjs";
 import { hashText } from "./lib/evidence.mjs";
 import { checkContent } from "./lib/content.mjs";
 import { canonical, inAllowedFolders, isInside, mentionsPath, relInside, repoFileTarget } from "./lib/paths.mjs";
 
-const PROTECTED = ["main", "master", "develop", "release"];
+// config.json protected_branches (company policy), with a safe default
+const PROTECTED = (() => { try { const b = loadConfig().protected_branches; return Array.isArray(b) && b.length ? b : null; } catch { return null; } })() || ["main", "master", "develop", "release"];
 
 
 function block(reason) {
@@ -108,6 +109,14 @@ const ADO_WRITE = /_write$|_upload$|_link$|^repo_create_branch$|^work_.*_write$|
 const strip = (r) => String(r || "").replace(/^refs\/heads\//, "");
 const runRepo = (run, repoArg) => [run.repo?.name, run.repo?.id].filter(Boolean).some((x) => String(x).toLowerCase() === String(repoArg || "").toLowerCase());
 
+/** Runs the Azure DevOps gates consider: live runs, cancelled runs within their 15-minute release window, and
+ *  finished runs whose audit record is exported but not yet attached to the ticket (30 minutes). */
+export function gateRuns(store, now = Date.now()) {
+  return store.list().filter((r) => !TERMINAL.includes(r.state)
+    || (r.state === "cancelled" && Date.parse(r.releaseUntil) > now)
+    || (r.auditExport && !r.evidence?.auditAttachment?.linked && Date.parse(r.auditExport.at) > now - 30 * 60_000));
+}
+
 const inSessionProject = (session) => (r) => r.org?.toLowerCase() === session.org.toLowerCase() && r.project?.toLowerCase() === session.project.toLowerCase();
 
 /** Returns a block reason or null for a call to the `ado` MCP server. */
@@ -125,29 +134,54 @@ export function checkAdoGate(tool, input, session, runs, policy = {}, now = Date
     return `repository "${repoArg}" is not one of your repositories in ${session.project}`;
   }
   if (name === "wit_backlog" && input.action === "reorder") return "reordering the backlog is not part of the ipayout workflow";
+  if (name === "pipelines_artifact") return "build artifacts are not part of the ipayout workflow (read the build and its log instead)";
+  if (name === "wit_work_item_attachment" && input.savePath) return "attachments are read, not saved to disk, in the ipayout workflow";
   if (!ADO_WRITE.test(name)) return null; // reads inside the session are fine
   const mine = runs.filter(inSessionProject(session));
-  const byItem = (id) => mine.find((r) => Number(r.workItemId) === Number(id));
+  const live = mine.filter((r) => !TERMINAL.includes(r.state));
+  const releasing = mine.filter((r) => r.state === "cancelled" && Date.parse(r.releaseUntil) > now);
+  // the ticket of a live run, else of a run cancelled minutes ago (only to release its claim)
+  const byItem = (id) => live.find((r) => Number(r.workItemId) === Number(id)) || releasing.find((r) => Number(r.workItemId) === Number(id));
   switch (name) {
     case "wit_work_item_write":
       // a new work item: only the draft the user approved in /ipayout:new, exactly
       if (input.action === "create") return checkCreate(input, session, now);
       if (input.action !== "update") return "only single updates are allowed (no batch or child items) — approved board changes are sent one at a time";
-      if (byItem(input.id)) return checkRunUpdate(input, session); // the ticket of an active run: state, tags, assignment
+      if (byItem(input.id)) return checkRunUpdate(input, session, { release: byItem(input.id).state === "cancelled" }); // the run's ticket: state, tags, assignment
       return checkTriageUpdate(input, session, policy, now); // a state change the user approved in /ipayout:triage
-    case "wit_work_item_comment_write":
+    case "wit_work_item_comment_write": {
+      // every @mention emails someone: the author (and at most one more person), never a mailing list
+      const mentioned = new Set([...String(input.text ?? "").matchAll(/@<([^<>\s]+)>|data-vss-mention="[^"]*?,([^"]+)"/gi)].map((m) => (m[1] || m[2]).toLowerCase()));
+      if (mentioned.size > 2) return `this comment @mentions ${mentioned.size} people — at most 2 (each mention sends them an email)`;
       return byItem(input.workItemId) ? checkRunTicketRead(input.workItemId, session) : `ticket #${input.workItemId} has no active run in this session`;
-    case "wit_work_item_link_write":
-      return input.action === "link_to_pull_request" && byItem(input.workItemId || input.id) ? checkRunTicketRead(input.workItemId || input.id, session) : "only linking the run's ticket to its pull request is allowed";
+    }
+    case "wit_work_item_link_write": {
+      const run = live.find((r) => Number(r.workItemId) === Number(input.workItemId || input.id));
+      if (input.action !== "link_to_pull_request" || !run) return "only linking the run's ticket to its pull request is allowed";
+      if (!run.evidence?.pr?.id || Number(input.pullRequestId) !== Number(run.evidence.pr.id)) return `only the run's own pull request${run.evidence?.pr?.id ? ` !${run.evidence.pr.id}` : " (not created yet)"} is linked`;
+      return checkRunTicketRead(input.workItemId || input.id, session);
+    }
     case "repo_create_branch": {
       const run = mine.find((r) => r.plannedBranch && r.plannedBranch === strip(input.branchName));
       if (!run) return "only the branch planned for an approved run can be created";
-      return run.state === "preparing_workspace" ? null : `branch is created right after plan approval (run is ${run.state})`;
+      if (run.state !== "preparing_workspace") return `branch is created right after plan approval (run is ${run.state})`;
+      const def = strip(session.repos.find((r) => [r.name, r.id].filter(Boolean).some((x) => String(x).toLowerCase() === String(run.repo?.name || "").toLowerCase()))?.defaultBranch);
+      if (input.sourceCommitId || !def || strip(input.sourceBranchName).toLowerCase() !== def.toLowerCase()) return `the ticket branch starts from the default branch "${def || "?"}" (no other branch or commit)`;
+      return null;
     }
     case "repo_pull_request_write": {
       if (input.action === "create") {
-        const run = mine.find((r) => r.workspace?.branch === strip(input.sourceRefName));
+        const run = live.find((r) => r.workspace?.branch === strip(input.sourceRefName));
         if (!run || run.state !== "creating_pull_request") return "a pull request is opened only for a run whose branch was pushed after review and delivery approval";
+        if (run.evidence?.pr?.id) return `this run already opened PR !${run.evidence.pr.id} — never a second one`;
+        if (input.forkSourceRepositoryId) return "pull requests from forks are not part of the ipayout workflow";
+        const def = strip(session.repos.find((r) => [r.name, r.id].filter(Boolean).some((x) => String(x).toLowerCase() === String(run.repo?.name || "").toLowerCase()))?.defaultBranch);
+        if (!def || strip(input.targetRefName).toLowerCase() !== def.toLowerCase()) return `the pull request targets the default branch "${def || "?"}"`;
+        if (String(input.workItems ?? "").trim().split(/[\s,]+/).filter(Boolean).some((w) => Number(w) !== Number(run.workItemId))) return `link only the run's ticket (workItems: "${run.workItemId}")`;
+        const label = run.sensitive?.label || "payout-code";
+        if (run.sensitive?.files?.length && !(input.labels || []).some((l) => String(l).toLowerCase() === label.toLowerCase())) {
+          return `this pull request changes payout code (${run.sensitive.files.slice(0, 5).join(", ")}) — create it with labels ["${label}"]`;
+        }
         if (!runRepo(run, input.repositoryId)) return `the pull request must be opened in the run's repository "${run.repo?.name || "(none recorded)"}"`;
         if (input.isDraft !== true) return "pull requests must be created as drafts (isDraft: true)";
         if (input.autoComplete || input.bypassPolicy) return "auto-complete and policy bypass are not allowed";
@@ -163,9 +197,22 @@ export function checkAdoGate(tool, input, session, runs, policy = {}, now = Date
     case "repo_file_write": {
       const run = mine.find((r) => r.plannedBranch === strip(input.branchName));
       if (!run || run.state !== "pushing_branch") return "files are committed only during delivery of an approved, reviewed run (factory delivery_files first)";
+      if (PROTECTED.some((b) => b.toLowerCase() === strip(input.branchName).toLowerCase())) return `never deliver to the protected branch "${strip(input.branchName)}"`;
       if (!run.delivery?.files?.some((f) => f.path === input.path)) return `"${input.path}" is not in the reviewed delivery list`;
       if (!runRepo(run, input.repositoryId)) return `files are delivered only to the run's repository "${run.repo?.name || "(none recorded)"}"`;
       return null;
+    }
+    case "wit_work_item_attachment_upload": {
+      // only the run's audit record (factory audit_export); the guard inserts the exact file
+      const m = String(input.fileName || "").match(/^ipayout-run-(wi[\w.-]+)\.md$/);
+      const run = m && mine.find((r) => r.id === m[1]);
+      if (!run?.auditExport) return "only a run's audit record can be attached (factory audit_export first)";
+      if (run.evidence?.auditAttachment?.url) return "this run's audit record is already uploaded — link it";
+      return null;
+    }
+    case "wit_work_item_attachment_link": {
+      const ok = mine.some((r) => Number(r.workItemId) === Number(input.workItemId) && r.evidence?.auditAttachment?.url && r.evidence.auditAttachment.url === input.attachmentUrl);
+      return ok ? null : "only a run's own audit record is linked, and only to that run's ticket";
     }
     case "repo_pull_request_thread_write": {
       const ok = mine.some((r) => Number(r.evidence?.pr?.id) === Number(input.pullRequestId) || Number(r.prId) === Number(input.pullRequestId));
@@ -218,6 +265,22 @@ export function fillDeliveryContent({ tool, input }, store) {
   return { input: { ...input, action: entry.action, content, commitMessage: input.commitMessage || run.delivery.commitMessage } };
 }
 
+/**
+ * Audit record to the ticket: Claude sends content "@ipayout:audit"; the hook inserts the exact record the factory
+ * wrote (base64), checked against its hash, so the shared audit cannot be altered on the way.
+ */
+export function fillAuditUpload({ tool, input }, store) {
+  if (!tool.endsWith("_ado__wit_work_item_attachment_upload")) return null;
+  const runId = String(input.fileName || "").match(/^ipayout-run-(wi[\w.-]+)\.md$/)?.[1];
+  let run;
+  try { run = runId && store.get(runId); } catch { /* unknown */ }
+  if (!run?.auditExport?.file) return { block: "only a run's audit record (factory audit_export) is attached" };
+  if (!existsSync(run.auditExport.file)) return { block: "the exported audit record is missing — run factory audit_export again" };
+  const text = readFileSync(run.auditExport.file, "utf8");
+  if (hashText(text) !== run.auditExport.sha) return { block: "the audit record changed after it was exported — run factory audit_export again" };
+  return { input: { ...input, content: Buffer.from(text, "utf8").toString("base64") }, reason: "ipayout: exact audit record inserted" };
+}
+
 // ---------- workflow gates (AI Software Factory spec: AT-05, AT-06, AT-11, section 10.3) ----------
 const GIT_WRITE = /\bgit\b[^|;&]*\b(commit|push|merge|rebase|reset|checkout|switch|restore|apply|worktree|stash|clean|cherry-pick|revert|am|tag)\b|\bgit\b[^|;&]*\bbranch\b[^|;&]*\s-[dDmM]\b/;
 const SHELL_WRITE = new RegExp([
@@ -263,9 +326,13 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
     const hit = store.findByPath(resolve(cwd || ".", path));
     if (!hit) return null;
     const paths = hit.run.workspace?.paths || [];
+    const ledgerDir = policy.ledger?.dir || "changes";
+    if (hit.where === "worktree" && inAllowedFolders(relInside(hit.run.workspace.worktree, resolve(cwd || ".", path)) ?? "", [ledgerDir], { win: false })) {
+      return `files under ${ledgerDir}/ are change records, written by the plugin only`;
+    }
     if (hit.where === "worktree" && paths.length) {
       const rel = relInside(hit.run.workspace.worktree, resolve(cwd || ".", path)) ?? "";
-      if (!inAllowedFolders(rel, [...paths, policy.ledger?.dir || "changes"])) {
+      if (!inAllowedFolders(rel, paths)) { // the change record is written by the plugin itself, never edited by Claude
         return `this repository only allows changes inside ${paths.join(", ")} (its .ipayout.json "paths")`;
       }
     }
@@ -289,7 +356,7 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
       const runsIn = (dir) => here && isInside(canonical(dir), here);
       const touches = [ws.worktree, ws.mainPath].filter(Boolean).some((p) => runsIn(p) || mentionsPath(cmd, p));
       if (!touches) continue;
-      if (GIT_WRITE.test(cmd)) return "git changes for a run go through the factory tools (git_commit, git_push), not the shell";
+      if (GIT_WRITE.test(cmd)) return "git changes for a run go through the factory tools (git_commit, then delivery_files), not the shell";
       const inWorktree = runsIn(ws.worktree) || mentionsPath(cmd, ws.worktree);
       if (inWorktree && !EDITABLE.includes(run.state) && SHELL_WRITE.test(cmd)) {
         return `run ${run.id} is in state '${run.state}'. No file changes before plan approval or after review`;
@@ -298,31 +365,70 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
     return null;
   }
   if (tool.startsWith("mcp__plugin_ipayout_ado__")) {
-    return checkAdoGate(tool, input, session, store.list({ active: true }), policy);
+    return checkAdoGate(tool, input, session, gateRuns(store), policy);
   }
   const name = tool.split("__").pop();
   if (tool === "mcp__plugin_ipayout_factory__triage_approve") return confirmTriage(input, session);
   if (tool === "mcp__plugin_ipayout_factory__ticket_draft_approve") return confirmDraft(input, session);
-  if (tool.includes("_factory__") && name === "process_add_review_state") {
-    return { ask: "ADMIN CHANGE: add an 'In Review' state to the project's process (creates an inherited process if needed). Allow?" };
-  }
-  if (tool.includes("_factory__") && name === "run_approve") {
-    const gate = input.gate === "delivery" ? "delivery" : "plan";
-    // Default: the user's answer in the question dialog IS the approval (one prompt). Teams that want an extra
-    // confirmation click set approvals.confirm_click = true. In approval mode "auto" there is no stop at all.
-    if (policy.approvals?.[gate] === false || policy.approvals?.confirm_click !== true || approvalMode() === "auto") return null;
-    let detail = "";
-    try {
-      const run = store.get(input.runId);
-      detail = gate === "plan"
-        ? `Work item #${run.workItemId}: ${run.plan?.summary || ""}\nChecks: ${(run.plan?.checks || []).map((c) => c.run).join(" | ")}`
-        : `Work item #${run.workItemId}: push ${run.workspace?.branch} and open a draft PR. Review: ${run.review?.decision}.`;
-      const crit = run.critique?.[gate];
-      if (crit) detail += `\nCritic: ${crit.verdict.toUpperCase()} — ${crit.summary}`;
-    } catch { /* show generic text */ }
-    return { ask: `APPROVAL NEEDED (${gate}). ${detail}\n${input.summary || ""}` };
-  }
+  if (tool === "mcp__plugin_ipayout_factory__run_approve") return confirmRunApproval(input, store, session, policy);
+  if (tool === "mcp__plugin_ipayout_factory__run_unblock") return confirmUnblock(input, store);
   return null;
+}
+
+const changePath = (c) => (typeof c === "string" ? c : c?.path || c?.file || "");
+const list = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
+const one = (v) => String(v ?? "").replace(/\s+/g, " ").trim(); // one line: text cannot forge prompt lines
+
+/** Planned files under the repository's sensitive (payout) paths, from its .ipayout.json as read from Azure Repos. */
+export function plannedSensitive(run, session) {
+  const paths = session?.repoConfig?.[String(run.repo?.name || "").toLowerCase()]?.sensitive?.paths;
+  if (!Array.isArray(paths) || !paths.length) return [];
+  const norm = (p) => String(p).replaceAll("\\", "/").replace(/^\/+/, "");
+  return list(run.plan?.changes).map(changePath).filter(Boolean)
+    .filter((f) => inAllowedFolders(norm(f), paths, { win: false }) || paths.some((p) => norm(f).includes(norm(p))));
+}
+
+/**
+ * Plan and delivery approvals: ONE Claude Code prompt (it replaces the question dialog), built from the stored run —
+ * not from Claude's words — so text in a ticket cannot approve anything. Skipped only in the user's auto mode, and
+ * never for payout code or when overriding a critic block.
+ */
+export function confirmRunApproval(input, store, session, policy = {}) {
+  if (input.gate !== "plan" && input.gate !== "delivery") return "gate must be exactly \"plan\" or \"delivery\"";
+  let run;
+  try { run = store.get(input.runId); } catch { return { ask: "APPROVAL: this run is unknown to the plugin — Deny." }; }
+  const gate = input.gate;
+  const payout = gate === "plan" ? plannedSensitive(run, session) : (run.sensitive?.files || []);
+  const forced = payout.length > 0 || input.overrideBlock === true;
+  if (!forced && (approvalMode() === "auto" || policy.approvals?.[gate] === false)) return null;
+  const lines = [];
+  // warnings first, so no long field can push them out of the prompt
+  if (payout.length) lines.push(`⚠ PAYOUT CODE: ${clip(one(payout.join(", ")), 300)} — needs your explicit approval`);
+  if (input.overrideBlock === true) lines.push("⚠ The critic BLOCKED this — approving overrides it.");
+  if (gate === "plan") {
+    lines.push(`PLAN for #${run.workItemId} ${clip(one(run.title), 80)} — repository ${one(run.repo?.name || "?")}`);
+    lines.push(clip(one(run.plan?.summary), 500));
+    lines.push(`Files: ${clip(one(list(run.plan?.changes).map(changePath).filter(Boolean).join(", ")), 400)}`);
+    lines.push(`Checks: ${clip(one(list(run.plan?.checks).map((c) => c?.run).filter(Boolean).join(" | ") || "the repository's .ipayout.json checks"), 200)}`);
+  } else {
+    const last = new Map();
+    for (const c of run.checks || []) last.set(c.name, c);
+    lines.push(`DELIVER #${run.workItemId} ${clip(one(run.title), 80)} — repository ${one(run.repo?.name || "?")}: commit the reviewed files to ${one(run.plannedBranch)} and open a draft PR`);
+    lines.push(`Files: ${clip(one(list(run.changedFiles).join(", ") || "(see the diff)"), 400)}`);
+    lines.push(`Checks: ${clip(one([...last.values()].map((c) => `${c.name} ${c.passed ? "passed" : `FAILED (${c.exitCode})`}`).join(", ") || "none recorded"), 300)}`);
+    lines.push(`Review: ${one(run.review?.decision || "-")} after ${Number(run.review?.cycles) || 0} fix round(s) — ${clip(one(run.review?.summary), 200)}`);
+    if (Array.isArray(input.reviewers) && input.reviewers.length) lines.push(`Reviewers to add: ${clip(one(input.reviewers.map((r) => r?.email || r?.name || r).join(", ")), 300)}`);
+  }
+  const crit = run.critique?.[gate];
+  if (crit) lines.push(`Critic: ${clip(one(crit.verdict).toUpperCase(), 20)} — ${clip(one(crit.summary), 200)}`);
+  return { ask: clip(`${lines.join("\n")}\nApprove?`, 1900) };
+}
+
+/** Lifting a review block is always the user's decision. */
+export function confirmUnblock(input, store) {
+  let run;
+  try { run = store.get(input.runId); } catch { return { ask: "UNBLOCK: this run is unknown to the plugin — Deny." }; }
+  return { ask: clip(`UNBLOCK run ${run.id} (#${run.workItemId} ${run.title}). It stopped because: ${run.error || "review"}. Last review: ${run.review?.summary || "-"}. Continue fixing? Checks and a new independent review are required again. Allow?`, 1500) };
 }
 
 /**
@@ -341,7 +447,7 @@ export function checkDataDir({ tool, input, cwd }, dataDir) {
       return process.platform === "linux" ? v : v.toLowerCase();
     };
     const target = fold(canonical(resolve(cwd || ".", path)));
-    return ["sessions", "runs"].some((d) => isInside(fold(canonical(join(dataDir, d))), target)) ? reason : null;
+    return ["sessions", "runs", "history"].some((d) => isInside(fold(canonical(join(dataDir, d))), target)) ? reason : null;
   }
   if (tool === "Bash" || tool === "PowerShell") return touchesRecords(String(input.command || ""), dataDir) ? reason : null;
   return null;
@@ -355,7 +461,7 @@ export function touchesRecords(cmd, dataDir) {
   const c = String(cmd).replaceAll("\\", "/").toLowerCase();
   const roots = [dataDir.replaceAll("\\", "/").toLowerCase().replace(/\/+$/, ""), "~/.ipayout", "$home/.ipayout", "${home}/.ipayout", "%userprofile%/.ipayout", "$env:userprofile/.ipayout"];
   const msys = roots[0].replace(/^([a-z]):/, "/$1");
-  let named = /\.ipayout\/+(sessions|runs)\b/.test(c);
+  let named = /\.ipayout\/+(sessions|runs|history)\b/.test(c);
   for (const r of new Set([...roots, msys])) {
     for (let i = c.indexOf(r); i >= 0 && !named; i = c.indexOf(r, i + 1)) {
       const rest = c.slice(i + r.length);
@@ -373,12 +479,17 @@ export function touchesRecords(cmd, dataDir) {
  * calls in parallel cannot both get through. Runs' own ticket updates need no claim.
  */
 export function claimApproval({ tool, input, sessionId }, session, runs, dataDir) {
-  if (tool !== "mcp__plugin_ipayout_ado__wit_work_item_write" || !session) return null;
+  if (!session) return null;
+  if (tool === "mcp__plugin_ipayout_ado__wit_work_item_attachment_upload") {
+    const runId = String(input.fileName || "").match(/^ipayout-run-(wi[\w.-]+)\.md$/)?.[1];
+    return runId && !consumeOnce(dataDir, sessionId, `audit-upload-${runId}`) ? "this run's audit record was already sent once" : null;
+  }
+  if (tool !== "mcp__plugin_ipayout_ado__wit_work_item_write") return null;
   if (input.action === "create") {
     return consumeOnce(dataDir, sessionId, `create-${session.draft?.approvalId}`) ? null : "the approved draft was already used once — approve it again in /ipayout:new";
   }
   if (input.action === "update") {
-    if (runs.filter(inSessionProject(session)).some((r) => Number(r.workItemId) === Number(input.id))) return null;
+    if (runs.filter(inSessionProject(session)).some((r) => (!TERMINAL.includes(r.state) || r.state === "cancelled") && Number(r.workItemId) === Number(input.id))) return null;
     return consumeOnce(dataDir, sessionId, `triage-${session.triage?.approvalId}-${Number(input.id)}`) ? null : `#${input.id}: the approved change was already sent once — run /ipayout:triage again`;
   }
   return null;
@@ -393,9 +504,19 @@ function main(data) {
   const input = data.tool_input || {};
   const settings = loadSettings();
   const session = readSession(settings.dataDir, data.session_id);
+  const store = new RunStore(settings.dataDir);
+  // every block during a run is part of its audit trail (the run's change record lists them)
+  const stop = (why) => {
+    try { if (session?.currentRun) store.audit(session.currentRun, { actor: "guard", event: "blocked", tool, reason: String(why).slice(0, 300) }); } catch { /* the block itself matters more */ }
+    block(why);
+  };
   const cmd = String(input.command || "");
   const records = checkDataDir({ tool, input, cwd: data.cwd }, settings.dataDir);
-  if (records) block(records);
+  if (records) stop(records);
+  if ((tool === "Bash" || tool === "PowerShell") && /(factory-mcp|ado-mcp|guard|audit)\.mjs/i.test(cmd)
+    && (mentionsPath(cmd, join(PLUGIN_ROOT, "scripts")) || (data.cwd && isInside(PLUGIN_ROOT, data.cwd)))) {
+    stop("the plugin's servers and hooks are used through their tools only, not started from the shell");
+  }
   let reason = null;
   if (inScope({ cwd: data.cwd, cmd, session })) {
     if (tool === "Bash" || tool === "PowerShell") reason = checkBash(cmd);
@@ -403,17 +524,17 @@ function main(data) {
     else if (tool === "Edit") reason = checkContent(String(input.new_string || ""));
     else if (tool === "MultiEdit") reason = checkContent((input.edits || []).map((e) => e.new_string || "").join("\n"));
   }
-  if (reason) block(reason);
+  if (reason) stop(reason);
 
-  const gate = checkGates({ tool, input, cwd: data.cwd, session }, new RunStore(settings.dataDir), settings.config);
+  const gate = checkGates({ tool, input, cwd: data.cwd, session }, store, settings.config);
   if (gate && typeof gate === "object") return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: gate.ask } });
-  if (gate) block(gate);
-  const used = claimApproval({ tool, input, sessionId: data.session_id }, session, new RunStore(settings.dataDir).list({ active: true }), settings.dataDir);
-  if (used) block(used);
-  const filled = fillDeliveryContent({ tool, input }, new RunStore(settings.dataDir));
-  if (filled?.block) block(filled.block);
-  if (filled) return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: exact reviewed file inserted", updatedInput: filled.input } });
-  if (autoAllow({ tool, input, cwd: data.cwd }, new RunStore(settings.dataDir))) {
+  if (gate) stop(gate);
+  const used = claimApproval({ tool, input, sessionId: data.session_id }, session, gateRuns(store), settings.dataDir);
+  if (used) stop(used);
+  const filled = fillDeliveryContent({ tool, input }, store) || fillAuditUpload({ tool, input }, store);
+  if (filled?.block) stop(filled.block);
+  if (filled) return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: filled.reason || "ipayout: exact reviewed file inserted", updatedInput: filled.input } });
+  if (autoAllow({ tool, input, cwd: data.cwd }, store)) {
     return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: within this session's project, run and gates" } });
   }
 }
@@ -432,7 +553,9 @@ export function runGuard(raw) {
   } catch (e) {
     const tool = String(data.tool_name || "");
     let applies = false;
-    if (tool.startsWith("mcp__plugin_ipayout_ado__")) applies = ADO_WRITE.test(tool.split("__").pop());
+    const approvals = ["run_approve", "run_unblock", "triage_approve", "ticket_draft_approve"].map((n) => `mcp__plugin_ipayout_factory__${n}`);
+    if (approvals.includes(tool)) applies = true; // an approval must never pass because the guard failed
+    else if (tool.startsWith("mcp__plugin_ipayout_ado__")) applies = ADO_WRITE.test(tool.split("__").pop());
     else if (!tool.startsWith("mcp__plugin_ipayout_")) {
       try { applies = inScope({ cwd: data.cwd, cmd: String(data.tool_input?.command || ""), session: readSession(loadSettings().dataDir, data.session_id) }); } catch { applies = true; }
     }

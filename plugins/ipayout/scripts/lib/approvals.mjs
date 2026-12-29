@@ -112,7 +112,7 @@ export const RUN_FIELDS = ["/fields/system.state", "/fields/system.tags", "/fiel
  * session project (Azure DevOps ids are organization-wide, and the update call ignores `project`); only state, tags
  * and assignment change; never to a Completed or Removed state (Done/Closed/Removed stay human).
  */
-export function checkRunUpdate(input, session) {
+export function checkRunUpdate(input, session, { release = false } = {}) {
   const id = Number(input.id);
   const seen = session?.seen?.[String(id)];
   if (!seen) return `#${id} was not read from ${session?.project} in this session — read it first (wit_work_item get, with project)`;
@@ -125,6 +125,7 @@ export function checkRunUpdate(input, session) {
     if (!["add", "replace"].includes(op) || !RUN_FIELDS.includes(path)) {
       return `a run changes only the state, tags and assignment of its ticket (not "${op} ${o?.path}")`;
     }
+    if (path === "/fields/system.state" && release) return `the run was cancelled: only its tag and assignment can be released (not the state of #${id})`;
     if (path === "/fields/system.state") {
       const type = session.types?.[lc(seen.type)];
       if (!type) return `read the states of ${seen.type} first (wit_work_item get_type, with project)`;

@@ -22,10 +22,11 @@
   },
   "states": {
     "active": "auto",
-    "review": "auto"
+    "review": "auto",
+    "_note": "auto = by state category (first InProgress / first Resolved state of the type). Or a state name, or {\"<type>\": \"<state>\", \"*\": \"<state>\"}."
   },
   "review": {
-    "max_fix_cycles": 2
+    "max_fix_cycles": 3
   },
   "triage": {
     "max_items": 300,
@@ -51,7 +52,7 @@
   "approvals": {
     "plan": true,
     "delivery": true,
-    "confirm_click": false
+    "_note": "Each approval is one Claude Code prompt (built from the stored run, so ticket text cannot approve). approval_mode auto (per user) skips plan/delivery prompts, never payout code, triage, new tickets or a critic-block override."
   },
   "protected_branches": [
     "main",
@@ -71,6 +72,10 @@
   "workspace_root": "~/ipayout-work/{org}",
   "critic": {
     "enabled": true
+  },
+  "research": {
+    "enabled": true,
+    "_note": "the clarifier agent researches every ticket before planning (repository, code sections, open questions with evidence-backed answers)"
   },
   "signin": {
     "per_session": true,

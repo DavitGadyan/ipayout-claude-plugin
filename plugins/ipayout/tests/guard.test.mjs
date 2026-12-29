@@ -110,12 +110,13 @@ test("audit hook never fails and records tool calls for the session's run", asyn
 
 test("repo paths: only the project folder(s) and the change record may change", async () => {
   const { outsidePaths } = await import("../scripts/lib/git.mjs");
-  assert.deepEqual(outsidePaths(["project/a.js", "changes/ann/x.md", "ai-factory/plugin/x.mjs", "README.md"], ["project/"], "changes"), ["ai-factory/plugin/x.mjs", "README.md"]);
-  assert.deepEqual(outsidePaths(["/project/a.js"], ["/project"], "changes"), []);
-  assert.deepEqual(outsidePaths(["anything.txt"], [], "changes"), [], "no paths setting = whole repository");
+  assert.deepEqual(outsidePaths(["project/a.js", "changes/ann/x-wi4.md", "changes/other.md", "ai-factory/plugin/x.mjs", "README.md"], ["project/"], "changes/ann/x-wi4.md"),
+    ["changes/other.md", "ai-factory/plugin/x.mjs", "README.md"], "only the run's own change record is exempt, not the whole changes/ folder");
+  assert.deepEqual(outsidePaths(["/project/a.js"], ["/project"], null), []);
+  assert.deepEqual(outsidePaths(["anything.txt"], [], null), [], "no paths setting = whole repository");
 });
 
-test("fewer prompts: vetted plugin calls are auto-allowed; approvals ask only when configured", async () => {
+test("one click: vetted plugin calls are auto-allowed; each approval is one Claude Code prompt (skipped only in auto mode)", async () => {
   const { autoAllow, approvalMode, checkGates } = await import("../scripts/guard.mjs");
   const fakeStore = { findByPath: () => null, list: () => [], get: () => { throw new Error("none"); } };
   assert.equal(autoAllow({ tool: "mcp__plugin_ipayout_factory__status", input: {} }, fakeStore), true);
@@ -124,7 +125,19 @@ test("fewer prompts: vetted plugin calls are auto-allowed; approvals ask only wh
   assert.equal(autoAllow({ tool: "Edit", input: { file_path: "/etc/hosts" } }, fakeStore), false, "edits outside a run workspace are not");
   assert.equal(approvalMode({ CLAUDE_PLUGIN_OPTION_APPROVAL_MODE: "auto" }), "auto");
   assert.equal(approvalMode({ CLAUDE_PLUGIN_OPTION_APPROVAL_MODE: "${user_config.approval_mode}" }), "ask", "unset option = ask");
-  const approve = { tool: "mcp__plugin_ipayout_factory__run_approve", input: { runId: "x", gate: "plan" } };
-  assert.equal(checkGates(approve, fakeStore, { approvals: { plan: true, delivery: true } }), null, "default: the dialog answer is the approval");
-  assert.ok(checkGates(approve, fakeStore, { approvals: { plan: true, delivery: true, confirm_click: true } }).ask, "extra click only when configured");
+  const run = { id: "wi7-1", workItemId: 7, title: "Fix fee", repo: { name: "demo" }, plan: { summary: "round fees", changes: ["src/Payouts/Fee.cs", "README.md"], checks: [{ run: "dotnet test" }] }, review: {}, checks: [] };
+  const store = { ...fakeStore, get: () => run };
+  const approve = { tool: "mcp__plugin_ipayout_factory__run_approve", input: { runId: "wi7-1", gate: "plan" } };
+  assert.match(checkGates(approve, store, { approvals: { plan: true, delivery: true } }).ask, /PLAN for #7 Fix fee/, "default: one prompt with the stored plan");
+  const prev = process.env.IPAYOUT_APPROVAL_MODE;
+  process.env.IPAYOUT_APPROVAL_MODE = "auto";
+  try {
+    assert.equal(checkGates(approve, store, { approvals: { plan: true, delivery: true } }), null, "auto mode: no stop");
+    const session = { repoConfig: { demo: { sensitive: { paths: ["src/Payouts/"] } } } };
+    assert.match(checkGates({ ...approve, session }, store, {}).ask, /PAYOUT CODE: src\/Payouts\/Fee\.cs/, "payout code always asks, even in auto mode");
+    assert.match(checkGates({ ...approve, input: { ...approve.input, overrideBlock: true } }, store, {}).ask, /overrides it/, "overriding a critic block always asks");
+  } finally {
+    if (prev === undefined) delete process.env.IPAYOUT_APPROVAL_MODE; else process.env.IPAYOUT_APPROVAL_MODE = prev;
+  }
+  assert.match(checkGates({ tool: "mcp__plugin_ipayout_factory__run_unblock", input: { runId: "wi7-1", reason: "x" } }, store, {}).ask, /UNBLOCK run wi7-1/);
 });

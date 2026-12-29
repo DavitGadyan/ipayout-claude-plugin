@@ -77,7 +77,9 @@ Claude only finds newly installed programs after a full restart:
 ### 4. Enter the two settings
 
 When asked: **Azure DevOps organization** — the part after `dev.azure.com/` (your admin can tell you), and
-**Approval mode** — keep `ask`. Then restart Claude again (step 2).
+**Approval mode** — keep `ask`. Leave **Microsoft Entra tenant** empty unless the sign-in later picks the wrong
+company (guests, people in several tenants): then enter the tenant your admin gives you. Then restart Claude again
+(step 2).
 To change them later: desktop app **Plugins → ipayout → Configure**; terminal `/plugin` → ipayout.
 
 ### 5. Run `/ipayout:setup`
@@ -92,30 +94,50 @@ or with the one thing to do next.
 2. A **Microsoft sign-in** opens in your browser — sign in with your work account. Being signed in to Azure DevOps
    in your browser is not enough; this sign-in is for Claude, lasts for this session only and ends when you close it.
 3. Pick your **project** (you only see projects you have access to).
-4. Work with tickets:
+4. **Pick a ticket from the dropdown** that follows: the recommended ticket first, then two more and "New ticket" —
+   each with a short title of what it is about. One click starts the work. Or use the commands:
 
 | Command | What it does |
 |---|---|
 | `/ipayout:board` | Your tickets, unassigned ones (also Tasks and items the board hides) and what needs attention |
-| `/ipayout:ticket 123` | Takes ticket 123 to a draft pull request. Without a number: shows your tickets first, then unassigned ones, and asks which |
+| `/ipayout:ticket 123` | Takes ticket 123 to a draft pull request. Without a number: a dropdown, recommended ticket first, each with a short title |
 | `/ipayout:new <change>` | Creates a new work item (asks the type and who it is for, you approve the draft), then implements it |
 | `/ipayout:triage` | Suggests the right state for every open work item; after you approve, Claude sets them |
-| `/ipayout:pr-fix <repo> <pr>` | Handles review comments on a pull request |
+| `/ipayout:pr-fix <repo> <pr>` | Handles review comments and a failed build on a pull request |
 | `/ipayout:runs` | Shows, resumes or cancels unfinished work |
 | `/ipayout:history` | Shows delivered tickets, by who asked for them |
 | `/ipayout:setup` | Checks and fixes this computer and your sign-in |
 | `/ipayout:admin` | Company setup checklist (admins) |
+| `/ipayout:help` | Not sure what to do next? Recommends the next step, one click to run it |
+
+Every command ends with the natural next step and "Not sure what to do next? Type `/ipayout:help`".
 
 ## What happens on a ticket
 
-1. Claude reads the ticket and asks you about anything unclear.
-2. It writes a plan; a **critic** challenges it; **you approve** it.
-3. A ticket branch is created and the ticket moves to *in progress*, assigned to you.
+1. Claude **claims the ticket at once** (assigned to you, tag `claude-active`), so nobody else starts it. A
+   **clarifier** agent then researches the ticket: the repository, the code it is about, and the most reasonable
+   answer to each open question, with evidence. One dialog shows the questions: a clear answer is "Recommended";
+   an unclear one recommends asking the author. **Ask the ticket author** is always an option. If you choose it, it posts one comment that @mentions the
+   ticket's creator — **Azure DevOps emails them** — tags the ticket `needs-info` and waits. Claude tells you if the
+   address was not found (then nobody was emailed). The author answers in the ticket's Discussion; `/ipayout:board`
+   shows 💬, and `/ipayout:runs <run> resume` reads the answer and continues.
+2. It writes a plan (and warns if other open pull requests change the same files); a **critic** challenges it;
+   **you approve with one click** in Claude Code's prompt.
+3. A ticket branch is created and the ticket moves to *in progress*.
 4. The code is copied into a temporary folder, changed, and the repository's checks are run.
-5. An independent **reviewer** checks the code; the critic checks the result; **you approve** delivery and choose
-   reviewers.
+5. An independent **reviewer** checks the code (up to 3 fix rounds); the critic checks the result; **you approve
+   delivery with one click** — the prompt shows the files, checks, review and the reviewers Claude will add.
 6. The reviewed files are committed to the branch, a **draft pull request** is opened, and the ticket moves to
    *In Review*. Claude never merges.
+
+Payout code (folders your team marks in `.ipayout.json`) always gets your explicit approval and a `payout-code` label.
+
+## Where to see what changed (everyone)
+
+- **In the pull request:** the change record `changes/<requester>/<date>-wi<id>.md` — who asked, the plan, who
+  approved and when, every check with its result, the review rounds and a timeline.
+- **On the ticket:** the run's audit record as an attachment (also when a run was blocked or cancelled).
+- **`/ipayout:history`:** every request in your project, by requester, read from Azure Repos.
 
 **Before the first ticket in a repository:** the ticket needs a `repo:<name>` tag (or Claude asks which repository),
 you need permission to edit work items, create branches, contribute and open pull requests, and the repository
@@ -149,6 +171,10 @@ Run **`/ipayout:setup`** first — it finds most problems and says what to do. C
 | A ticket disappears from the board while Claude works on it | The board has no column for its new state (e.g. only *Open* and *Done*). Board settings → Columns → add **In Progress** mapped to that state (and **In Review** for the review state). `/ipayout:admin` gives the clicks. |
 | Your project is missing from the list | Ask the project admin to give you access. |
 | "Blocked by i-payout guard" | A safety rule stopped an action — that is intended. Claude explains which one. |
+| The sign-in picks the wrong company | Set the plugin option **Microsoft Entra tenant** (ask your admin), restart Claude. |
+| A ticket stays assigned to you with `claude-active` after you stopped | `/ipayout:runs <run> cancel` releases it (within 15 minutes); later, remove the tag on the board. |
+| "plugin updated … while Claude was running" | Quit Claude completely and open it again. |
+| "line endings changed" | An editor switched the file between Windows (CRLF) and Unix (LF) line endings; keep the original. |
 
 ## Updating and removing
 

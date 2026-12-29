@@ -33,11 +33,14 @@ Show "Signed in as <name> <email>" (from the session) at the top.
    missingColumns, total}. Show ONE table: `# · title · type · assigned to · now → suggested · reason`, then the
    "close on the board" list and the missing columns. Items assigned to other people are marked — their owners may
    want to know.
-7. **AskUserQuestion** (always, also in auto mode): **Apply all** / **Choose** (multi-select of the rows; "Other" for
-   typing ids) / **None**. None → stop.
-8. `factory` `triage_approve` {proposalId, ids} — Claude Code then shows the exact changes (from the plugin's own
-   proposal and Azure DevOps' data) and the user confirms with **Allow**; Deny → stop. Then for each entry of `apply`: `ado` `wit_work_item_write` with
+7. `factory` `triage_approve` {proposalId, ids = every row} — Claude Code shows all the changes (from the plugin's
+   own proposal and Azure DevOps' data) and the user clicks **Allow** to apply them all (one click). **Deny** →
+   AskUserQuestion: Choose (multi-select of the rows; "Other" for typing ids) / None; Choose → `triage_approve` with
+   those ids (one more prompt). Always asked, also in auto mode.
+8. Then for each entry of `apply`: `ado` `wit_work_item_write` with
    exactly that input, one at a time. Blocked by the guard or refused by Azure DevOps (e.g. the item changed meanwhile,
    a transition rule) → show the message, continue with the next, never retry or work around it.
 9. `factory` `triage_report` {approvalId} → show it verbatim: applied (with the board column each card is now in),
    failed, not sent, columns to add.
+
+Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

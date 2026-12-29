@@ -19,35 +19,51 @@ Report only what tools returned.
    [System.ChangedDate] DESC`, and the same with `[System.AssignedTo] = ''` → `wit_work_item` `get_batch` (Title,
    State, WorkItemType, Tags, AssignedTo, System.TeamProject, System.BoardColumn). Order: **yours in a To Do
    (Proposed) state → yours in a later state → unassigned To Do → unassigned in a later state**; skip items with
-   `claude-active` or an active run. AskUserQuestion (≤4 + "Other" for an id): `#id title — state, type` with where
-   it came from ("assigned to you" / "unassigned", "not on the board" when `System.BoardColumn` is empty);
-   "(Recommended)" on the first To Do item; add **Describe a new change** → `/ipayout:new`. Never offer items
-   assigned to other people. Nothing found → say so and offer `/ipayout:new`.
+   `claude-active` or an active run. Then the **ticket picker** (CONVENTIONS): one dropdown, recommended ticket
+   first, each option `#id <what it is about>` with a one-line description of what it asks, plus **New ticket**;
+   "Other" for any number. Never offer items assigned to other people. Nothing found → say so and offer New ticket.
    `ado` `wit_work_item` `get` (expand all) + `list_comments`. Stop if done/removed or assigned to someone else
    (unless the user named that id and confirms). The item is in a later state (e.g. QA Testing, Doing, Development)
    → AskUserQuestion "#<id> is already <state> — take it? (its state is kept)" Take it / Pick another.
-   `factory` `run_start` (workItemId, title, requestedBy = CreatedBy {name,email}, requestedAt, url).
-2. **Clarify** → `run_update to: discovering_repository`. Definition of Ready; unclear → AskUserQuestion (≤4,
-   concrete options, recommendation first, + "Ask the ticket author"). Answers → plan `clarifications` and the
-   Clarified comment (`ado` `wit_work_item_comment_write`). "Ask the author" → Questions comment mentioning the
-   author, tag `needs-info` (`wit_work_item_write` update, keep other tags), `run_update to: blocked`, stop.
-3. **Repository** → `run_update repo:{name} to: planning`. From the `repo:` tag if it names one of the session's
-   repositories — then no question. Only one session repository → use it and say so. Otherwise **recommend**:
-   for each session repository read (read-only, `ado`) `README.md`, `CLAUDE.md`, `.ipayout.json` (`repo_file`),
-   its top-level folders (`repo_file` list_directory, not recursive), recent PR titles (`repo_pull_request` list,
-   top 10), and which repo similar earlier tickets went to (`wit_query` wiql on `repo:` tags + similar title words,
-   top 20). Match the ticket's stack, area words and folders against each repo. One AskUserQuestion (also in auto
-   mode — a wrong repo is costly): best match first with "(Recommended)", every option with a one-line reason from
-   that evidence (e.g. "Python/Flask, has /api, ticket #2 went here"); only session repositories, never a guess
-   from memory. Then add the `repo:<name>` tag (keep other tags). Read its `CLAUDE.md`, `README.md`,
-   `.ipayout.json` and the relevant code with `ado` `repo_file` (read-only). Empty repo (no default branch) → stop:
-   "ask a project admin to initialize the repository with a README".
-4. **Plan** → `run_update plan:{summary, acceptanceCriteria, clarifications, changes (exact files, one folder),
-   checks [{name, run, cwd}], risks} to: awaiting_plan_approval`. Only create/update text files — deleting or
-   renaming files and binaries cannot be delivered through the MCP (say so in the plan if the ticket needs it).
-   Launch **ipayout:critic** (stage plan) → `critique_record`. Show plan + critic points. Then by `status.approvalMode`:
-   **ask** → one AskUserQuestion Approve / Change / Cancel → `run_approve gate: plan` (no second confirmation);
-   **auto** → `run_approve gate: plan` directly (summary "auto"); a critic **block** always stops and asks.
+   `factory` `run_start` (workItemId, title, requestedBy = CreatedBy {name,email}, requestedAt, url,
+   previousAssignee = the AssignedTo you read, "" if none). **Claim it at once** (so nobody else starts it):
+   `ado` `wit_work_item_write` update — AssignedTo = the signed-in user, add tag `claude-active` (send the full tag
+   list), state unchanged — and `wit_work_item_comment_write` "🤖 **Claude Code** started this ticket for <name>
+   (run <runId>)". Then `wit_work_item` get again: assigned to someone else now (a parallel claim) → tell the user,
+   `factory` `run_cancel`, stop.
+2. **Research and clarify** → `run_update to: discovering_repository`. Launch **ipayout:clarifier** (runId): it
+   reads the original ticket, finds the repository and the code sections it is about, lists the open questions
+   (≤ 4) and researches the most reasonable answer to each, with confidence and evidence (code, ticket, comments,
+   earlier tickets and PRs). Record its JSON with `factory` `research_record` — the plugin keeps "recommended" only
+   for answers that are clear (high confidence + evidence). Show one line per question: proposed answer · confidence ·
+   evidence. Then **one AskUserQuestion** (the tool's `next` says how):
+   - the repository question first, unless the `repo:` tag or a single session repository settles it (also in auto
+     mode — a wrong repo is costly): the clarifier's repository first with "(Recommended)" and its reason, the others
+     with theirs; only session repositories;
+   - one question per open question: the researched answer (description = its evidence), its alternatives, and
+     **always "Ask the ticket author"**. "(Recommended)" is on the researched answer when it is clear, otherwise on
+     "Ask the ticket author". Auto mode: clear answers are accepted without asking and listed in the plan.
+   No open questions and the repository settled → no dialog; say "The ticket is clear" in one line.
+   Accepted answers → plan `clarifications` `{question, answer, by}` ("research, accepted by <user>" or "<user>")
+   and the Clarified comment (`ado` `wit_work_item_comment_write`). Any "Ask the ticket author" → CONVENTIONS
+   **Questions to the ticket author**: one comment starting `@<creator's email>` (a real @mention — Azure DevOps
+   emails them) with those questions and the researched answers as proposals, tag `needs-info`, `run_update repo`
+   (if chosen) then `to: blocked`, stop. The hook says whether the email went out; if not, ask whom to ask instead.
+3. **Repository** → `run_update repo:{name} to: planning` — the one from the `repo:` tag, the single session
+   repository, or the user's choice in step 2 (never a guess from memory). Add the `repo:<name>` tag (keep other tags). Read its `CLAUDE.md`, `README.md`,
+   `.ipayout.json` and the relevant code with `ado` `repo_file` (read-only). Empty repo (no default branch) → stop: "ask a project admin to initialize it
+   (Repos → Initialize, with a README) and add .ipayout.json and CLAUDE.md (templates: /ipayout:admin)".
+4. **Plan** — **Overlap check first:** `ado` `repo_pull_request` list (repositoryId, status Active, top 20) → for
+   each `repo_pull_request` get with `includeChangedFiles` → planned files that open PRs also change ("#<pr> by
+   <author> also changes <file>") go into the plan's `risks`. Then `run_update plan:{summary, acceptanceCriteria,
+   clarifications, changes (exact files, one folder), checks [{name, run, windows?, cwd}], risks} to:
+   awaiting_plan_approval`. Only create/update text files — deleting or renaming files and binaries cannot be
+   delivered through the MCP (say so in the plan if the ticket needs it). Files under the repo's `.ipayout.json`
+   `sensitive.paths` are **payout code**: name them in the plan. Launch **ipayout:critic** (stage plan) →
+   `critique_record`. Show the plan and the critic's points, then call `run_approve gate: plan` — **Claude Code shows
+   the stored plan in its own prompt and the user clicks Allow** (one click; no question dialog). Deny → ask what to
+   change (Change plan / Cancel). In auto mode there is no prompt, except for payout code or a critic block (the
+   plugin always asks then).
 5. **Start in Azure DevOps** (the answers are recorded automatically and prove the user's write access):
    - `ado` `repo_create_branch` (branchName = `plannedBranch`, source = default branch);
    - `ado` `wit_work_item_write` update: State = first **InProgress**-category state of the type (from
@@ -80,19 +96,21 @@ Report only what tools returned.
    they appear; keep up to 4, most relevant first. **Default reviewers** = `.ipayout.json` reviewers + the ticket's
    author; if that is empty (e.g. the signed-in user wrote the ticket) → the top history candidate (most frequent
    recent PR reviewer, else most frequent commit author). **A PR always gets at least one reviewer.**
-   **ask** → one AskUserQuestion with two questions: "Push and open a draft PR?" (Push / Fix first / Not yet) and
-   "Who should review the PR?" (**multiSelect**, defaults first marked "(Recommended)", each with where it came
-   from; the user can type another name in "Other" — resolve it with `ado` `core_get_identity_ids`; if several
-   match, ask again). Push → `run_approve gate: delivery`. **auto** → `run_approve gate: delivery` unless the
-   critic blocked; reviewers = the defaults; say who and where they came from in the report.
-   **No candidate at all** (new repo, the user is its only contributor) → ask "Who should review the PR?" even in
-   auto mode (type a name in "Other", resolved as above). Never open a PR without a reviewer.
+   Payout code (`git_commit` returns `payoutCode`): add the `.ipayout.json` `sensitive.reviewers` to the defaults.
+   Re-run the overlap check of step 4 on the changed files. Then `run_approve gate: delivery` with `reviewers` = the
+   defaults ({name, email}) — **Claude Code shows the files, checks, review, critic and reviewers in one prompt; the
+   user clicks Allow** (one click). Deny → AskUserQuestion: Change reviewers (multiSelect of the candidates with where
+   each came from; "Other" to type a name, resolved with `ado` `core_get_identity_ids`) / Fix first / Not yet, then
+   approve again. **No candidate at all** (new repo, the user is its only contributor) → ask "Who should review the
+   PR?" first, even in auto mode. Never open a PR without a reviewer.
 10. **Deliver** — `factory` `delivery_files` (adds the change record; returns the changed files) → `ado`
     `repo_file_write` for each file, one at a time, with `content: "@ipayout:file"` — **never paste file contents**;
     the plugin inserts the exact reviewed file; if the guard blocks a write, stop and show its message (never paste
     the content instead) → `factory` `delivery_verify` (repeat for any pending). Then `ado` `repo_pull_request_write` create:
     `isDraft: true`, source = run branch, target = default branch, title `#<id> <title>`, `workItems: "<id>"`,
-    description (ticket, changes, checks with exit codes, review, critic points, risks, run id).
+    description (ticket, changes, checks with exit codes, review, critic points, risks, run id, where the change
+    record is). Payout code → `labels: ["<sensitive.label, default payout-code>"]` (the plugin refuses the PR
+    without it) and a "⚠ Touches payout code: <files>" section.
     Reviewers = the people chosen in step 9 (auto mode: the defaults). Look each one up with
     `ado` `core_get_identity_ids`, add them (`repo_pull_request_write` update_reviewers, add, `reviewerIds`) and
     @mention them in a PR comment (`repo_pull_request_thread_write` create; for a history-based default add
@@ -102,4 +120,9 @@ Report only what tools returned.
     the item is not already in a Resolved or later state (never moved back), tags `-claude-active +in-review`, comment
     with the PR link (`wit_work_item_write`, `wit_work_item_comment_write`).
     Board check as in step 5 (column **In Review** mapped to that state).
-    `run_update to: completed` → show `factory` `run_get` report verbatim.
+    **Audit record to the ticket:** `factory` `audit_export` → `ado` `wit_work_item_attachment_upload` with exactly
+    its `upload.input` (content `"@ipayout:audit"` — the plugin inserts the record) → `wit_work_item_attachment_link`
+    with the URL the plugin reports. `run_update to: completed` → show `factory` `run_get` report verbatim.
+    Run blocked or cancelled at any step → also `audit_export` + attach, so the board shows what happened.
+
+Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

@@ -11,6 +11,7 @@ export const secrets = {
   rsaKeyHeader: j("-----BEGIN RSA ", "PRIVATE", " KEY-----"),
   opensshKey: j("-----BEGIN OPENSSH ", "PRIVATE", " KEY-----\nAAAA\n"),
   dbPassword: j("Server=x;User Id=a;Pass", "word=hunter2!;"),
+  adoPat: j("x".repeat(40), "Y".repeat(36), "AZ", "DO", "q7Kd"),
 };
 
 /** Shell commands the guard must block: network transfers and reads of credential files. */

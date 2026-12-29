@@ -6,14 +6,22 @@ argument-hint: "[requester|repo|ticket id] [csv|md]"
 
 # /ipayout:history — who asked for what
 
-Read-only. Arguments: `$ARGUMENTS`.
+Read-only. Arguments: `$ARGUMENTS`. `factory` `session_get`; none → `/ipayout:start`.
 
-1. `factory` `ledger_list` with the filter from the arguments (a number → `workItemId`; a known repo name →
-   `repo`; anything else → `requester`). The records are the `changes/<requester>/…md` files committed with
-   each PR (default branch of local checkouts and run worktrees). Pull the latest default branch first if the
-   user wants merged history from teammates.
-2. Group by requester: `### <name> <email> — <n> requests`, then a table
+1. **Everyone's records, from Azure Repos** (no clone needed): for each session repository (or the one named),
+   `ado` `repo_file` action `list_directory` (path `/changes`, recursive, default branch) → `repo_file`
+   `get_content` for each `.md` file (with a requester filter, only that requester's folder). The plugin reads the
+   machine-readable part of each record from Azure DevOps' answers and keeps it for `ledger_list`. Records of open
+   PRs are on their branches; add them when the user asks for work in review.
+2. `factory` `ledger_list` with the filter from the arguments (a number → `workItemId`; a known repo name →
+   `repo`; anything else → `requester`) — it merges the records read from Azure Repos with local ones. Every record
+   has the full timeline (who requested, approvals, critic, checks, review rounds, Azure DevOps results, guard
+   blocks); show it when the user asks about one request. Each ticket also carries its run's audit record as an
+   attachment (`ipayout-run-<run>.md`), also for runs that were blocked or cancelled.
+3. Group by requester: `### <name> <email> — <n> requests`, then a table
    `date · ticket · title · repo · branch · checks · review · delivered by`.
-3. `csv` → print one CSV block (`requestedAt,requester,email,workItemId,title,repository,branch,checks,review,implementedBy,runId`).
+4. `csv` → print one CSV block (`requestedAt,requester,email,workItemId,title,repository,branch,checks,review,implementedBy,runId`).
    `md` → the grouped tables only. Offer to save the export as a file in the workspace.
-4. Mention that requests stopped for questions (`needs-info`) live only on the Azure Boards ticket.
+5. Mention that requests stopped for questions (`needs-info`) live only on the Azure Boards ticket.
+
+Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

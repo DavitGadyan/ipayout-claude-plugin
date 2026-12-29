@@ -1,8 +1,8 @@
 {
   "name": "ipayout",
-  "version": "5.8.0",
+  "version": "5.9.0",
   "icon": ".claude-plugin/icon.png",
-  "description": "AI Software Factory blueprint for Claude: one Azure Boards ticket to a tested, independently reviewed draft PR in Azure Repos \u2014 everything through Microsoft's Azure DevOps MCP with each user's own Microsoft sign-in; no credentials, git sign-in or company data in the plugin.",
+  "description": "AI Software Factory blueprint for Claude: one Azure Boards ticket to a tested, independently reviewed draft PR in Azure Repos — everything through Microsoft's Azure DevOps MCP with each user's own Microsoft sign-in; no credentials, git sign-in or company data in the plugin.",
   "author": {
     "name": "David Gadyan"
   },
@@ -18,6 +18,12 @@
       "title": "Azure DevOps organization",
       "description": "Your company's organization name (the part after dev.azure.com/). Ask your admin.",
       "required": true
+    },
+    "ado_tenant": {
+      "type": "string",
+      "title": "Microsoft Entra tenant (optional)",
+      "description": "Only if the sign-in picks the wrong company: the tenant ID or domain of your Azure DevOps organization (ask your admin). Leave empty otherwise.",
+      "required": false
     },
     "approval_mode": {
       "type": "string",

@@ -19,9 +19,17 @@ Optional repo filter: `$ARGUMENTS`. Start with "Signed in as <name> <email>" (fr
 2. Sections (repo filter on the `repo:` tag; only repositories in the session):
    - **For you** — assigned to the signed-in user, any open state.
    - **Unassigned** — any open state, also Tasks; To Do (Proposed category) first; "⚠ no repo tag".
-   - **In progress** (`claude-active`, > 24 h "⚠ stale"), **Waiting for author** (`needs-info`; newer comment than
-     Claude's question → "💬 replied"), **In review** (`in-review`), **Unfinished runs** (`factory` `run_list active`).
+   - **In progress** (`claude-active`, with its assignee = who claimed it; claimed > 24 h ago and no pull request
+     linked → "⚠ stale — release it on the board or ask <assignee>"), **Waiting for author** (`needs-info`; newer
+     comment than Claude's question → "💬 replied"), **In review** (`in-review`), **Unfinished runs** (`factory`
+     `run_list active`).
+   - **Open pull requests** — `ado` `repo_pull_request` list (each session repository, status Active, top 20):
+     `!id · title · author · draft? · age`, so parallel work on the same repository is visible.
    Mark "👁 not on the board" when `System.BoardColumn` is empty (the board has no column for that state).
 3. Compact tables. Then one line when items look misplaced (e.g. many in states without a board column, or open PRs
-   but still To Do): "Looks misplaced: N — `/ipayout:triage` suggests and sets the right states". End with "Next:
-   `/ipayout:ticket <first id of For you, else the oldest unassigned To Do>`" and "or `/ipayout:new <change>`".
+   but still To Do): "Looks misplaced: N — `/ipayout:triage` suggests and sets the right states". **End with the
+   ticket picker** (CONVENTIONS): one dropdown — recommended ticket first, two more, **New ticket** — each option a
+   short "what it is about" title with a one-line description. The choice starts the work at once. (The board
+   itself stays read-only until the user picks.)
+
+Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

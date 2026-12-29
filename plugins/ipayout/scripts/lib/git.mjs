@@ -43,7 +43,8 @@ export function allowedChecks(run) {
     try { checks = JSON.parse(fromRepo.out).checks || []; } catch { /* ignore bad file */ }
   }
   for (const c of run.plan?.checks || []) if (!checks.some((x) => x.run === c.run && (x.cwd || "") === (c.cwd || ""))) checks.push(c);
-  return checks.map((c, i) => ({ name: c.name || `check-${i + 1}`, run: c.run, cwd: c.cwd || "", timeout: c.timeout }));
+  // `windows`: the same check written for cmd.exe (used on Windows when given)
+  return checks.map((c, i) => ({ name: c.name || `check-${i + 1}`, run: c.run, windows: c.windows || null, cwd: c.cwd || "", timeout: c.timeout }));
 }
 
 export function runCheck(run, check, { timeoutSeconds, outputChars }) {
@@ -51,21 +52,26 @@ export function runCheck(run, check, { timeoutSeconds, outputChars }) {
   if (!isInside(run.workspace.worktree, cwd)) throw new Error(`check cwd escapes the worktree: ${check.cwd}`);
   const started = Date.now();
   // Windows: Node runs `cmd.exe /d /s /c "<command>"` verbatim, so quotes inside the command survive.
-  const r = process.platform === "win32"
-    ? sh(check.run, [], { cwd, timeout: (check.timeout || timeoutSeconds) * 1000, shell: true })
-    : sh("/bin/sh", ["-c", check.run], { cwd, timeout: (check.timeout || timeoutSeconds) * 1000 });
+  const isWin = process.platform === "win32";
+  const command = isWin && check.windows ? check.windows : check.run;
+  const r = isWin
+    ? sh(command, [], { cwd, timeout: (check.timeout || timeoutSeconds) * 1000, shell: true })
+    : sh("/bin/sh", ["-c", command], { cwd, timeout: (check.timeout || timeoutSeconds) * 1000 });
   const output = `${r.out}\n${r.err}`.trim();
   return {
-    name: check.name, command: check.run, cwd: check.cwd, exitCode: r.code, passed: r.code === 0,
+    name: check.name, command, cwd: check.cwd, exitCode: r.code, passed: r.code === 0,
     durationMs: Date.now() - started, at: new Date().toISOString(),
     output: output.length > outputChars ? `…${output.slice(-outputChars)}` : output,
   };
 }
 
+/** Exclusions as git pathspecs: a plain path excludes that path; an entry starting with ":(" is used as given. */
+const excludeSpec = (exclude) => (exclude.length ? ["--", ".", ...exclude.map((e) => (String(e).startsWith(":(") ? e : `:(exclude)${e}`))] : []);
+
 export function diff(run, { stat = false, exclude = [] } = {}) {
   const ws = run.workspace;
   git(["add", "-A", "--intent-to-add"], { cwd: ws.worktree });
-  const spec = exclude.length ? ["--", ".", ...exclude.map((e) => `:(exclude)${e}`)] : [];
+  const spec = excludeSpec(exclude);
   const args = ["diff", ws.baseRef, ...(stat ? ["--stat"] : []), ...spec];
   return mustGit(args, { cwd: ws.worktree });
 }
@@ -147,7 +153,7 @@ export function commitAll(worktree, message, author, { allowEmpty = false } = {}
 export function changes(run, { exclude = [] } = {}) {
   const ws = run.workspace;
   git(["add", "-A", "--intent-to-add"], { cwd: ws.worktree });
-  const spec = exclude.length ? ["--", ".", ...exclude.map((e) => `:(exclude)${e}`)] : [];
+  const spec = excludeSpec(exclude);
   return mustGit(["-c", "core.quotePath=false", "diff", "--name-status", "--no-renames", ws.baseRef, ...spec], { cwd: ws.worktree })
     .split("\n").filter(Boolean).map((l) => { const [status, ...p] = l.split("\t"); return { status, path: p.join("\t") }; });
 }
@@ -161,10 +167,38 @@ export function repoConfig(worktree) {
   try { return JSON.parse(readFileSync(join(worktree, ".ipayout.json"), "utf8")); } catch { return {}; }
 }
 
-/** Repo-relative paths ("a/b.txt") that are outside the allowed folders (repo setting `paths`) and the change record.
- *  Exact letter case on every platform: this decides what is delivered. */
-export function outsidePaths(files, paths, ledgerDir) {
+/** Repo-relative paths ("a/b.txt") that are outside the allowed folders (repo setting `paths`), except this run's own
+ *  change record (`recordFile`). Exact letter case on every platform: this decides what is delivered. */
+export function outsidePaths(files, paths, recordFile = null) {
   if (!Array.isArray(paths) || !paths.length) return [];
   const norm = (p) => String(p).replaceAll("\\", "/").replace(/^\/+/, "");
-  return files.map(norm).filter((f) => !inAllowedFolders(f, [...paths, ledgerDir], { win: false }));
+  return files.map(norm).filter((f) => f !== (recordFile && norm(recordFile)) && !inAllowedFolders(f, paths, { win: false }));
+}
+
+/** A file as committed in the baseline, byte for byte (null when it did not exist). */
+export function baselineFile(run, path) {
+  const r = spawnSync("git", ["show", `${run.workspace.baseRef}:${path}`], {
+    cwd: run.workspace.worktree, env: { ...process.env, GIT_CEILING_DIRECTORIES: dirname(resolve(run.workspace.worktree)) }, maxBuffer: 64 * 1024 * 1024,
+  });
+  return r.status === 0 ? r.stdout : null;
+}
+
+const BOM = [0xef, 0xbb, 0xbf];
+const hasBom = (buf) => buf.length >= 3 && BOM.every((b, i) => buf[i] === b);
+function eolStyle(buf) {
+  const text = buf.toString("latin1");
+  const crlf = (text.match(/\r\n/g) || []).length;
+  const lf = (text.match(/\n/g) || []).length - crlf;
+  return crlf && !lf ? "CRLF" : lf && !crlf ? "LF" : crlf || lf ? "mixed" : "none";
+}
+
+/** Did an edit change a file's line endings or its UTF-8 BOM? (Windows editors and tools do this silently, and the
+ *  pull request then shows every line as changed.) Returns a reason or null. */
+export function encodingChange(before, after) {
+  if (!before) return null;
+  if (hasBom(before) !== hasBom(after)) return hasBom(before) ? "its UTF-8 BOM was removed" : "a UTF-8 BOM was added";
+  const a = eolStyle(before);
+  const b = eolStyle(after);
+  if ((a === "CRLF" || a === "LF") && b !== "none" && b !== a) return `its line endings changed from ${a} to ${b}`;
+  return null;
 }

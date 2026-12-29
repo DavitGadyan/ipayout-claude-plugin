@@ -89,6 +89,7 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
 
   call("run_update", { runId: id, to: "discovering_repository" });
   assert.throws(() => call("run_update", { runId: id, repo: { name: "secret-repo" } }), /not one of the repositories/);
+  call("research_record", { runId: id, summary: "add a page", questions: [], recommendation: "proceed" });
   call("run_update", { runId: id, repo: { name: "demo" }, to: "planning" });
   call("run_update", { runId: id, plan: PLAN, to: "awaiting_plan_approval" });
 
@@ -98,15 +99,18 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   call("critique_record", { runId: id, stage: "plan", verdict: "block", summary: "wrong folder", points: [{ severity: "block", point: "x" }] });
   assert.throws(() => call("run_approve", { runId: id, gate: "plan", summary: "x" }), /BLOCKED/);
   call("critique_record", { runId: id, stage: "plan", verdict: "pass", summary: "fine" });
-  assert.equal(gate("mcp__plugin_ipayout_factory__run_approve", { runId: id, gate: "plan", summary: "ok" }), null, "one prompt: the dialog answer is the approval");
+  const prompt = gate("mcp__plugin_ipayout_factory__run_approve", { runId: id, gate: "plan", summary: "Claude's own words" });
+  assert.match(prompt.ask, /PLAN for #42 Bump app to v2 — repository demo/, "one Claude Code prompt, built from the stored plan");
+  assert.match(prompt.ask, /bump to v2[\s\S]*Files: app\.txt[\s\S]*Critic: PASS/);
+  assert.doesNotMatch(prompt.ask, /Claude's own words/, "never Claude's text");
   const ap = call("run_approve", { runId: id, gate: "plan", summary: "user said yes" });
   assert.equal(ap.plannedBranch, "ticket/42-bump-app-to-v2");
 
   // build cannot start until Azure DevOps confirmed branch + ticket
   assert.throws(() => call("workspace_prepare", { runId: id }), /has not been created in Azure Repos/);
-  assert.equal(gate(ado("repo_create_branch"), { repositoryId: "demo", branchName: ap.plannedBranch, project: "Payments" }), null);
+  assert.equal(gate(ado("repo_create_branch"), { repositoryId: "demo", branchName: ap.plannedBranch, sourceBranchName: "main", project: "Payments" }), null);
   hook(ado("repo_create_branch"), { repositoryId: "demo", branchName: ap.plannedBranch }, [{ type: "text", text: JSON.stringify([{ name: `refs/heads/${ap.plannedBranch}`, success: true }]) }]);
-  assert.throws(() => call("workspace_prepare", { runId: id }), /not been moved to in progress/);
+  assert.throws(() => call("workspace_prepare", { runId: id }), /not claimed yet/);
   hook(ado("wit_work_item_write"), { action: "update", id: 42, project: "Payments" }, wiResponse(42, "Doing", "claude-active; repo:demo"));
 
   const prep = call("workspace_prepare", { runId: id });
@@ -114,7 +118,8 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.ok(gate("Edit", { file_path: join(prep.editHere, "app.txt") }), "no edits before the import is finished");
   assert.throws(() => call("workspace_ready", { runId: id }), /no file list recorded/);
   importBranch(ap.plannedBranch, BRANCH_FILES, ["/app.txt"]);
-  assert.throws(() => call("workspace_ready", { runId: id }), /not imported yet \(1\): \/\.ipayout\.json/, "every listed file must arrive");
+  assert.throws(() => call("workspace_ready", { runId: id }), /fetch the repository's rules first/, "the repository's .ipayout.json must arrive");
+  assert.throws(() => call("workspace_ready", { runId: id, skipped: ["/.ipayout.json"] }), /cannot be skipped/);
   importBranch(ap.plannedBranch, BRANCH_FILES);
   assert.match(hook(ado("repo_file"), { action: "get_content", path: "/../../escape.txt", version: ap.plannedBranch }, wrap("X", "evil")).evidence[0]?.what || "", /refused/, "imports cannot escape the workspace");
   const ws = { ...call("workspace_ready", { runId: id }), worktree: prep.editHere, branch: ap.plannedBranch };
@@ -144,9 +149,15 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   // AT-11 delivery gates
   call("git_commit", { runId: id, message: "#42 Bump app to v2" });
   assert.throws(() => call("delivery_files", { runId: id }), /not approved delivery/);
-  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), /pushed after review/);
+  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), /pushed after review/);
   call("critique_record", { runId: id, stage: "delivery", verdict: "concerns", summary: "minor", points: [{ severity: "minor", point: "y" }] });
+  assert.throws(() => call("run_approve", { runId: id, gate: "Delivery", summary: "x" }), /exactly one of/, "no look-alike gate values");
+  assert.throws(() => call("critique_record", { runId: id, stage: "Delivery", verdict: "pass", summary: "x" }), /exactly one of/);
   call("run_approve", { runId: id, gate: "delivery", summary: "ship it" });
+  // the delivery approval is for exactly this code: anything added afterwards is refused
+  writeFileSync(join(ws.worktree, "sneaky.js"), "x\n");
+  assert.throws(() => call("delivery_files", { runId: id }), /code changed after/);
+  (await import("node:fs")).rmSync(join(ws.worktree, "sneaky.js"));
   const p = call("delivery_files", { runId: id });
   const paths = p.files.map((f) => f.path).sort();
   const ledgerFile = paths.find((x) => x.startsWith("/changes/"));
@@ -191,11 +202,11 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.equal(call("delivery_verify", { runId: id }).state, "creating_pull_request");
 
   // PR via ado: draft only, only for this branch, no vote/complete
-  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: false, sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), /drafts/);
+  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: false, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), /drafts/);
   assert.match(gate(ado("repo_pull_request_write"), { action: "vote", pullRequestId: 7, repositoryId: "demo" }), /human-only/);
-  assert.equal(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), null);
+  assert.equal(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), null);
   assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /no pull request recorded/);
-  hook(ado("repo_pull_request_write"), { action: "create", isDraft: true, sourceRefName: `refs/heads/${ws.branch}` }, [{ type: "text", text: JSON.stringify({ pullRequestId: 7, isDraft: true, status: "active" }) }]);
+  hook(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}` }, [{ type: "text", text: JSON.stringify({ pullRequestId: 7, isDraft: true, status: "active" }) }]);
   assert.equal(gate(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", repositoryId: "demo" }), null);
   assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /no reviewer added to PR !7/, "a PR always needs a reviewer");
   hook(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", reviewerIds: [] }, [{ type: "text", text: "[]" }]);
@@ -220,6 +231,7 @@ test("AT-10: review limit reached -> blocked, no delivery", async () => {
   const { run } = call("run_start", { workItemId: 43, title: "Limit test", requestedBy: { name: "Bob", email: "bob@contoso.com" } });
   const id = run.id;
   call("run_update", { runId: id, to: "discovering_repository" });
+  call("research_record", { runId: id, summary: "add a page", questions: [], recommendation: "proceed" });
   call("run_update", { runId: id, repo: { name: "demo" }, to: "planning" });
   call("run_update", { runId: id, plan: { ...PLAN, checks: [{ name: "always", run: ALWAYS }] }, to: "awaiting_plan_approval" });
   call("critique_record", { runId: id, stage: "plan", verdict: "pass", summary: "ok" });
@@ -229,12 +241,22 @@ test("AT-10: review limit reached -> blocked, no delivery", async () => {
   call("workspace_prepare", { runId: id });
   importBranch(ap.plannedBranch, BRANCH_FILES);
   call("workspace_ready", { runId: id });
-  for (let i = 1; i <= 3; i++) {
+  const limit = policy.review.max_fix_cycles;
+  assert.equal(limit, 3, "up to 3 fix rounds (Phase 1 proposal)");
+  for (let i = 1; i <= limit + 1; i++) {
     call("run_checks", { runId: id, names: ["always"] });
-    assert.equal(call("review_record", { runId: id, decision: "changes_requested", summary: `round ${i}` }).state, i <= 2 ? "changes_requested" : "blocked");
+    assert.equal(call("review_record", { runId: id, decision: "changes_requested", summary: `round ${i}` }).state, i <= limit ? "changes_requested" : "blocked");
   }
   assert.throws(() => call("run_approve", { runId: id, gate: "delivery", summary: "x" }), /approved review/);
   assert.throws(() => call("delivery_files", { runId: id }), /awaiting_delivery_approval/);
+  // a review block cannot be left by Claude: not back to review, delivery or the PR, not even to where it was
+  for (const to of ["reviewing", "awaiting_delivery_approval", "creating_pull_request", "updating_work_item", "implementing", "changes_requested"]) {
+    assert.throws(() => call("run_update", { runId: id, to }), /cannot go from blocked|no pull request recorded/, to);
+  }
+  // only the user's confirmed decision lifts it, and then checks and review are needed again
+  const un = call("run_unblock", { runId: id, reason: "findings are cosmetic, continue" });
+  assert.equal(un.state, "implementing");
+  assert.throws(() => call("review_record", { runId: id, decision: "approved", summary: "x" }), /state reviewing/);
 });
 
 test("session switch: runs of another project are refused; AT-15 runs survive and can be cancelled", async () => {

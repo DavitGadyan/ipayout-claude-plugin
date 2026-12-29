@@ -36,7 +36,9 @@ software without asking first. Keep the user posted with one short line per step
    quit and reopen Claude), then run `/ipayout:setup` again", stop. If `status.adoServer.problem` is set and recent,
    show it with its `fix`.
 4. **Sign in** — `/ipayout:start` steps 2–6 (the Microsoft sign-in opens in the browser). Any error → match it with
-   **When something fails** and show that fix; also check `factory` `status` → `adoServer.problem`.
+   **When something fails** and show that fix; also check `factory` `status` → `adoServer.problem`. Signed in to the
+   wrong company (a guest account, several tenants) → set the plugin option **Microsoft Entra tenant** (Plugins →
+   ipayout → Configure; the tenant ID or domain from the admin) and restart Claude.
 5. **Board** — `ado` `wit_query` (wiql: open items of the project, top 50): number of open tickets and how many
    have a `repo:` tag. `ado` `wit_work_item` action `get_type` for one eligible type → its states and categories;
    WARN when no **Resolved**-category state ("ask an admin to run /ipayout:admin"). Board columns: run the check
@@ -59,3 +61,5 @@ software without asking first. Keep the user posted with one short line per step
 Finish with one table `| Check | Result | How to fix |` (Node.js, Git, organization, Azure DevOps MCP server, sign-in,
 project and repositories, board review state, Claude in Chrome — optional) and **Ready** / **Not ready**. Not ready →
 end with one line: **What to do now:** <the single next action>. Ready → "Next: `/ipayout:board`".
+
+Finish with the next step and "Not sure what to do next? Type `/ipayout:help`" (CONVENTIONS **Every command ends with the next step**).

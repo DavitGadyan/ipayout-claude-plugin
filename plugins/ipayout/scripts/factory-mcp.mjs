@@ -4,19 +4,21 @@
 // per user by Claude. The factory owns the session context, the run state machine with its gates, the isolated
 // local scratch workspace (filled and delivered through the ado MCP), allowlisted checks, diff, change record, audit.
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { loadSettings, publicSettings, scratchRoot } from "./lib/settings.mjs";
-import { RunError, RunStore, TERMINAL } from "./lib/runs.mjs";
+import { PLUGIN_ROOT, loadSettings, publicSettings, scratchRoot } from "./lib/settings.mjs";
+import { RunError, RunStore, STATES, TERMINAL } from "./lib/runs.mjs";
 import { validateContext } from "./lib/session.mjs";
 import { FILL, ticketUpdatedDuring } from "./lib/evidence.mjs";
 import { ADO_MCP_PACKAGE, ADO_MCP_VERSION, checkPrereqs, installAdoServer, readAdoStatus } from "./lib/prereqs.mjs";
 import { buildDraftFields, isApprovalId, newApprovalId, triageUpdateCall, validateTriageChanges } from "./lib/approvals.mjs";
-import { readLedgerDir, writeLedger } from "./lib/ledger.mjs";
+import { isRecordOf, ledgerEntry, readLedgerDir, renderLedger, writeLedger } from "./lib/ledger.mjs";
+import { inAllowedFolders, isInside } from "./lib/paths.mjs";
 import * as G from "./lib/git.mjs";
 
 const settings = loadSettings();
+export const PLUGIN_VERSION = (() => { try { return JSON.parse(readFileSync(join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"), "utf8")).version; } catch { return "unknown"; } })();
 const store = new RunStore(settings.dataDir);
 const policy = settings.config;
 let session = null; // chosen by the user in this Claude session (memory only)
@@ -27,10 +29,30 @@ const minutesOld = (t) => (Date.now() - t) / 60_000;
 const activeRunIds = (s) => store.list({ active: true }).filter((r) => sameRepo(r.org, s.org) && sameRepo(r.project, s.project)).map((r) => r.workItemId);
 
 const LEDGER_DIR = policy.ledger?.dir || "changes";
-const hashDiff = (run) => createHash("sha256").update(G.diff(run, { exclude: [LEDGER_DIR] })).digest("hex").slice(0, 16);
+// The review covers every changed file except this ticket's own change record (written by the plugin after review).
+const recordSpecs = (run) => [`:(exclude,glob)${LEDGER_DIR}/**/*-wi${Number(run.workItemId)}.md`, `:(exclude,glob)${LEDGER_DIR}/**/*-wi${Number(run.workItemId)}-fix-*.md`];
+const hashDiff = (run) => createHash("sha256").update(G.diff(run, { exclude: recordSpecs(run) })).digest("hex").slice(0, 16);
+const changed = (run) => G.changedFiles(run).filter((f) => !isRecordOf(run, LEDGER_DIR)(f));
+
+/** Payout / sensitive code: the repo's `.ipayout.json` "sensitive" section as committed in the baseline (the ticket
+ *  cannot change it) applied to the real changed files. */
+function sensitiveOf(run, files) {
+  let conf = {};
+  try { conf = JSON.parse(G.git(["show", `${run.workspace.baseRef}:.ipayout.json`], { cwd: run.workspace.worktree }).out || "{}").sensitive || {}; } catch { conf = {}; }
+  const paths = Array.isArray(conf.paths) ? conf.paths.map(String) : [];
+  return { paths, files: paths.length ? files.filter((f) => inAllowedFolders(f, paths, { win: false })) : [], label: conf.label || "payout-code", reviewers: Array.isArray(conf.reviewers) ? conf.reviewers : [] };
+}
+
+/** Which state to set: config.json states.<key> — "auto" (by category), a state name, or {"<type>": "<state>"}. */
+function stateRule(key, category, type) {
+  const v = policy.states?.[key];
+  const named = typeof v === "string" && v !== "auto" ? v : v && typeof v === "object" ? (v[type] || v["*"]) : null;
+  return named ? `"${named}" (company setting states.${key})` : `the first ${category}-category state of its type`;
+}
 const need = (cond, msg) => { if (!cond) throw new RunError(msg); };
 const needSession = () => { need(session, "no project selected in this session — run /ipayout:start (sign in, pick organization and project)"); return session; };
 const sameRepo = (a, b) => String(a || "").toLowerCase() === String(b || "").toLowerCase();
+const oneOf = (value, allowed, name) => need(allowed.includes(value), `${name} must be exactly one of: ${allowed.join(", ")}`);
 /** The signed-in user as Azure DevOps reported it: session (@Me lookup) or the run's own ticket-update responses. */
 const me = (run) => session?.user || run?.evidence?.actor || null;
 
@@ -94,6 +116,7 @@ const TOOLS = {
     run() {
       const checks = checkPrereqs({ org: settings.org });
       return {
+        pluginVersion: PLUGIN_VERSION,
         ready: checks.every((c) => c.ok),
         prerequisites: checks,
         adoServer: readAdoStatus(settings.dataDir) || { state: "unknown", note: "the ado server has not reported yet in this or an earlier session" },
@@ -256,9 +279,15 @@ const TOOLS = {
         if (existsSync(wt)) for (const d of readdirSync(wt)) dirs.push(join(wt, d));
       }
       const byRun = new Map();
-      for (const dir of dirs) for (const e of readLedgerDir(dir, LEDGER_DIR)) {
+      const keep = (e, where) => {
         const prev = byRun.get(e.runId);
-        if (!prev || (e.recordedAt || "") > (prev.recordedAt || "")) byRun.set(e.runId, { ...e, checkout: dir });
+        if (!prev || (e.recordedAt || "") > (prev.recordedAt || "")) byRun.set(e.runId, { ...e, checkout: where });
+      };
+      for (const dir of dirs) for (const e of readLedgerDir(dir, LEDGER_DIR)) keep(e, dir);
+      // change records read from Azure Repos (all users' requests), cached by the PostToolUse hook
+      if (session) {
+        const cache = join(settings.dataDir, "history", `${String(session.org).replace(/[^\w.-]/g, "_")}__${String(session.project).replace(/[^\w.-]/g, "_")}.json`);
+        try { for (const e of Object.values(JSON.parse(readFileSync(cache, "utf8")))) keep(e, `Azure Repos: ${e.repository || "?"}`); } catch { /* no shared history read yet */ }
       }
       const q = (v) => String(v || "").toLowerCase();
       return [...byRun.values()]
@@ -274,28 +303,42 @@ const TOOLS = {
     schema: {
       workItemId: { type: "number" }, title: { type: "string" }, kind: { type: "string", enum: ["ticket", "pr_fix"] }, prId: { type: "number" }, prBranch: { type: "string" },
       requestedBy: { type: "object", description: "ticket author (or PR reviewers for pr_fix): {name, email}" },
-      requestedAt: { type: "string" }, url: { type: "string" }, required: ["workItemId", "title", "requestedBy"],
+      requestedAt: { type: "string" }, url: { type: "string" },
+      previousAssignee: { type: "string", description: "System.AssignedTo as read before the claim ('' when unassigned) — a cancelled run gives the ticket back" },
+      required: ["workItemId", "title", "requestedBy"],
     },
     run(a) {
       const s = needSession();
       const out = store.start({ workItemId: a.workItemId, title: a.title, kind: a.kind || "ticket", prId: a.prId, org: s.org, project: s.project, user: s.user?.email || null });
       if (!out.resumed) {
         out.run.request = { requestedBy: a.requestedBy, requestedAt: a.requestedAt || null, url: a.url || null };
-        if (a.prBranch) out.run.prBranch = G.stripRef(a.prBranch);
+        out.run.claim = { previousAssignee: a.previousAssignee ?? null, at: new Date().toISOString() };
+        if (a.prBranch) {
+          const b = G.stripRef(a.prBranch);
+          const protectedBranches = (policy.protected_branches || ["main", "master", "develop", "release"]).map((x) => x.toLowerCase());
+          need(!protectedBranches.includes(b.toLowerCase()) && !s.repos.some((r) => sameRepo(G.stripRef(r.defaultBranch), b)), `the PR's branch "${b}" is a protected or default branch — /pr-fix works only on ticket branches`);
+          out.run.prBranch = b;
+        }
         store.save(out.run);
       } else needRunInSession(out.run);
-      return out;
+      return {
+        ...out, pluginVersion: PLUGIN_VERSION,
+        next: out.run.kind === "ticket" && !out.resumed
+          ? `claim it now: ado wit_work_item_write update #${a.workItemId} (AssignedTo = the signed-in user, add tag claude-active; state unchanged) + a "Started" comment; then read it again — assigned to someone else → stop and run_cancel`
+          : undefined,
+      };
     },
   },
 
   run_update: {
-    description: "Record workflow facts and move the run on. Fields: repo {name} (must be one of this session's repositories; in discovering_repository), plan {summary, acceptanceCriteria[], clarifications[], changes[], checks[{name,run,cwd}], risks[], initializeRepo?} (in planning), note. `to` = next state. Ticket and PR results are NOT reported here — they are taken from the real Azure DevOps responses.",
+    description: "Record workflow facts and move the run on. Fields: repo {name} (must be one of this session's repositories; in discovering_repository), plan {summary, acceptanceCriteria[], clarifications[], changes[], checks[{name,run,windows?,cwd}], risks[] (incl. overlaps with open PRs)} (in planning), note. `to` = next state. Ticket and PR results are NOT reported here — they are taken from the real Azure DevOps responses.",
     schema: { runId: { type: "string" }, to: { type: "string" }, reason: { type: "string" }, repo: { type: "object" }, plan: { type: "object" }, note: { type: "string" }, required: ["runId"] },
     run(a) {
       const run = store.get(a.runId);
       needRunInSession(run);
       if (a.repo) {
-        need(["discovering_repository", "blocked"].includes(run.state) || (run.kind === "pr_fix" && run.state === "planning"), "repo can only be set during discovering_repository");
+        const before = run.state === "blocked" ? run.blockedFrom : run.state;
+        need(["analyzing_requirements", "discovering_repository"].includes(before) || (run.kind === "pr_fix" && before === "planning" && !run.approvals?.plan), "the repository is chosen before planning and cannot change after it");
         const r = sessionRepo(a.repo.name);
         run.repo = { name: r.name, id: r.id, remoteUrl: r.remoteUrl, defaultBranch: r.defaultBranch };
       }
@@ -305,10 +348,18 @@ const TOOLS = {
         run.plan = a.plan;
       }
       if (a.note) store.audit(run.id, { actor: "agent", event: "note", note: a.note });
+      if (a.to && run.state === "awaiting_delivery_approval" && a.to !== "awaiting_delivery_approval") {
+        // going back to change code: the delivery approval and critique were for the old code
+        delete run.approvals.delivery;
+        if (run.critique) delete run.critique.delivery;
+      }
       store.save(run);
       if (a.to) {
         const ev = run.evidence || {};
         if (a.to === "planning") need(run.repo || run.kind === "pr_fix" || run.state === "awaiting_plan_approval", "set repo first");
+        if (a.to === "planning" && run.kind === "ticket" && run.state === "discovering_repository" && policy.research?.enabled !== false) {
+          need(run.research, "the ticket has not been researched yet — launch the ipayout:clarifier agent (runId) and record its JSON with research_record first");
+        }
         if (a.to === "awaiting_plan_approval") need(run.plan, "set plan first");
         if (a.to === "updating_work_item" && run.kind === "ticket") {
           need(ev.pr?.id, "no pull request recorded from Azure DevOps yet — create it with the ado tool first");
@@ -327,6 +378,8 @@ const TOOLS = {
     schema: { runId: { type: "string" }, stage: { type: "string", enum: ["plan", "delivery"] }, verdict: { type: "string", enum: ["pass", "concerns", "block"] }, points: { type: "array" }, summary: { type: "string" }, required: ["runId", "stage", "verdict", "summary"] },
     run(a) {
       const run = store.get(a.runId);
+      oneOf(a.stage, ["plan", "delivery"], "stage");
+      oneOf(a.verdict, ["pass", "concerns", "block"], "verdict");
       need(a.stage === "plan" ? run.state === "awaiting_plan_approval" : run.state === "awaiting_delivery_approval", `the ${a.stage} critique is recorded in state awaiting_${a.stage}_approval (is ${run.state})`);
       run.critique = { ...(run.critique || {}), [a.stage]: { verdict: a.verdict, summary: a.summary, points: a.points || [], at: new Date().toISOString(), ...(a.stage === "plan" ? { planHash: JSON.stringify(run.plan) } : { diff: hashDiff(run) }) } };
       store.save(run);
@@ -335,12 +388,53 @@ const TOOLS = {
     },
   },
 
+  research_record: {
+    description: "Record the clarifier agent's research (ticket step 2, before planning): summary, repository {name, confidence, why, alternatives}, sections [{path, lines, why}], questions [{question, answer, confidence high|medium|low, evidence[], alternatives[], recommend answer|ask_author}], recommendation proceed|ask_author. The plugin re-applies the rule: an answer is recommended only when its confidence is high AND it has evidence. Returns how to ask the user.",
+    schema: { runId: { type: "string" }, summary: { type: "string" }, repository: { type: "object" }, sections: { type: "array" }, questions: { type: "array" }, recommendation: { type: "string", enum: ["proceed", "ask_author"] }, required: ["runId", "summary", "questions", "recommendation"] },
+    run(a) {
+      const run = store.get(a.runId);
+      needRunInSession(run);
+      oneOf(a.recommendation, ["proceed", "ask_author"], "recommendation");
+      need(run.state === "discovering_repository" || (run.state === "blocked" && run.blockedFrom === "discovering_repository"), `research is recorded before planning, in discovering_repository (is ${run.state})`);
+      const txt = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+      const arr = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
+      const questions = arr(a.questions).slice(0, 4).map((q) => {
+        const confidence = ["high", "medium", "low"].includes(q?.confidence) ? q.confidence : "low";
+        const evidence = arr(q?.evidence).map((e) => txt(e, 200)).filter(Boolean).slice(0, 5);
+        return {
+          question: txt(q?.question, 300), answer: txt(q?.answer, 300), confidence, evidence,
+          alternatives: arr(q?.alternatives).map((x) => txt(x, 200)).filter(Boolean).slice(0, 2),
+          // the plugin decides, not the model: a proposal is recommended only when it is clear and backed by evidence
+          recommend: q?.recommend === "answer" && confidence === "high" && evidence.length && txt(q?.answer, 1) ? "answer" : "ask_author",
+        };
+      }).filter((q) => q.question);
+      const recommendation = questions.every((q) => q.recommend === "answer") ? a.recommendation : "ask_author";
+      const r = a.repository && typeof a.repository === "object" ? a.repository : {};
+      run.research = {
+        at: new Date().toISOString(), summary: txt(a.summary, 300), recommendation, questions,
+        repository: r.name ? { name: txt(r.name, 100), confidence: ["high", "medium", "low"].includes(r.confidence) ? r.confidence : "low", why: txt(r.why, 300), alternatives: arr(r.alternatives).slice(0, 3).map((x) => ({ name: txt(x?.name, 100), why: txt(x?.why, 200) })) } : null,
+        sections: arr(a.sections).slice(0, 10).map((x) => ({ path: txt(x?.path, 300), lines: txt(x?.lines, 40), why: txt(x?.why, 200) })).filter((x) => x.path),
+      };
+      store.save(run);
+      store.audit(run.id, { actor: "clarifier", event: "research", questions: questions.length, recommendation, repository: run.research.repository?.name || null });
+      const s = session;
+      const settled = s?.repos?.length === 1 ? s.repos[0].name : null;
+      return {
+        recommendation, repository: run.research.repository, sections: run.research.sections, questions,
+        next: questions.length || !settled
+          ? "ONE AskUserQuestion (≤4 questions, also in auto mode for any question recommended ask_author; in auto mode answers recommended 'answer' are accepted without asking and listed in the plan): the repository question first unless the repo: tag or a single session repository settles it (recommended repository first, its reason); then per research question: options = the researched answer (description: its evidence in one line), its alternatives, and ALWAYS 'Ask the ticket author'. '(Recommended)' goes on the researched answer when recommend is 'answer', otherwise on 'Ask the ticket author'. Accepted answers → plan clarifications {question, answer, by: 'research, accepted by <user>' | '<user>'}; any 'Ask the ticket author' → CONVENTIONS 'Questions to the ticket author' with the researched answers as the proposals."
+          : `the ticket is clear and the repository is ${settled} — say so in one line and continue`,
+      };
+    },
+  },
+
   run_approve: {
     description: "Record the USER's approval: 'plan' (before any branch, ticket change or file edit) or 'delivery' (before push and PR). Needs the critic's verdict first. Only after the user approved in the question dialog; Claude Code also asks to confirm. After plan approval: create the planned branch and move the ticket with the ado tools, then workspace_prepare.",
-    schema: { runId: { type: "string" }, gate: { type: "string", enum: ["plan", "delivery"] }, summary: { type: "string" }, overrideBlock: { type: "boolean" }, required: ["runId", "gate", "summary"] },
+    schema: { runId: { type: "string" }, gate: { type: "string", enum: ["plan", "delivery"] }, summary: { type: "string" }, overrideBlock: { type: "boolean" }, reviewers: { type: "array", description: "delivery: the PR reviewers to add [{name, email}] — shown in the approval prompt" }, required: ["runId", "gate", "summary"] },
     run(a) {
       const run = store.get(a.runId);
       const s = needRunInSession(run);
+      oneOf(a.gate, ["plan", "delivery"], "gate");
       if (a.gate === "plan") need(run.state === "awaiting_plan_approval" && run.plan, "plan approval needs state awaiting_plan_approval with a plan");
       else need(run.state === "awaiting_delivery_approval" && run.review.decision === "approved", "delivery approval needs an approved review (state awaiting_delivery_approval)");
       if (policy.critic?.enabled !== false) {
@@ -351,10 +445,15 @@ const TOOLS = {
         need(crit.verdict !== "block" || a.overrideBlock === true, `the critic BLOCKED the ${a.gate}: ${crit.summary}. Show this to the user; only continue with overrideBlock=true if they explicitly accept it`);
       }
       if (settings.approvalMode === "auto") need(run.critique?.[a.gate]?.verdict !== "block", "auto mode never overrides a critic block — ask the user");
-      const approval = { by: settings.approvalMode === "auto" ? `auto mode (${me(run)?.email || "signed-in user"})` : me(run)?.email || "the signed-in Azure DevOps user", mode: settings.approvalMode, at: new Date().toISOString(), summary: a.summary };
+      const approval = { by: settings.approvalMode === "auto" ? `auto mode (${me(run)?.email || "signed-in user"})` : me(run)?.email || "the signed-in Azure DevOps user", mode: settings.approvalMode, at: new Date().toISOString(), summary: a.summary, ...(a.gate === "delivery" && Array.isArray(a.reviewers) ? { reviewers: a.reviewers.slice(0, 10) } : {}) };
       if (a.gate === "plan") {
         run.approvals.plan = approval;
-        run.plannedBranch = run.kind === "pr_fix" && run.prBranch ? run.prBranch : `${policy.branch_prefix}${run.workItemId}-${G.slugify(run.title)}`;
+        // one branch per run: a ticket that had an earlier (cancelled) run gets -r2, -r3, …
+        const base = `${policy.branch_prefix}${run.workItemId}-${G.slugify(run.title)}`;
+        const taken = new Set(store.list().filter((r) => r.id !== run.id && r.workItemId === run.workItemId).map((r) => r.plannedBranch).filter(Boolean));
+        let branch = base;
+        for (let n = 2; taken.has(branch); n++) branch = `${base}-r${n}`;
+        run.plannedBranch = run.kind === "pr_fix" && run.prBranch ? run.prBranch : branch;
         store.save(run);
         store.transition(run, "preparing_workspace", { actor: "user", reason: "plan approved", force: true });
         const repo = run.repo ? sessionRepo(run.repo.name) : null;
@@ -363,14 +462,13 @@ const TOOLS = {
           next: !repo ? ["set the repository first"] : repo.defaultBranch ? [
             run.kind === "pr_fix" ? "the PR branch already exists" : `ado repo_create_branch: repositoryId ${repo.id || repo.name}, branchName ${run.plannedBranch}, sourceBranchName ${G.stripRef(repo.defaultBranch)}`,
             run.kind === "ticket"
-              ? (me(run) ? `ado wit_work_item_write update #${run.workItemId}: if its state is in the Proposed category → the first InProgress-category state of its type (else keep its state — never move it back), add tag claude-active, AssignedTo ${me(run).email}`
-                : `ado wit_work_item_write update #${run.workItemId}: if its state is in the Proposed category → the first InProgress-category state of its type (else keep its state — never move it back), add tag claude-active; then a second update setting AssignedTo to the System.ChangedBy uniqueName from that response (= the signed-in user)`)
+              ? `ado wit_work_item_write update #${run.workItemId}: only if its state is in the Proposed category → ${stateRule("active", "InProgress", run.ticketType)} (an item already further keeps its state — never moved back); it was claimed (assignee + claude-active) at the start`
               : "no ticket move needed",
             "then factory workspace_prepare",
-          ] : ["repository is empty: factory repo_initialize first (plan.initializeRepo), then create the branch"],
+          ] : ["the repository is empty: Azure DevOps cannot branch from it. Ask a project admin to initialize it (Repos → Initialize, with a README) and to add .ipayout.json and CLAUDE.md (templates: /ipayout:admin); run_update to: blocked; resume with /ipayout:runs once it is initialized"],
         };
       }
-      run.approvals.delivery = approval;
+      run.approvals.delivery = { ...approval, diff: hashDiff(run) }; // exactly this code
       store.save(run);
       store.audit(run.id, { actor: "user", event: "delivery_approved" });
       return { state: run.state, approvals: run.approvals };
@@ -387,7 +485,7 @@ const TOOLS = {
       const repo = sessionRepo(run.repo?.name);
       const ev = run.evidence || {};
       need(ev.branch?.ok || run.kind === "pr_fix", `branch ${run.plannedBranch} has not been created in Azure Repos yet — create it with the ado tool (this also proves you may change ${repo.name})`);
-      if (run.kind === "ticket") need(ticketUpdatedDuring(run, ["preparing_workspace"]), `ticket #${run.workItemId} has not been moved to in progress yet — update it with the ado tool first`);
+      if (run.kind === "ticket") need(ticketUpdatedDuring(run, STATES.filter((st) => !TERMINAL.includes(st))), `ticket #${run.workItemId} was not claimed yet (assignee + claude-active) — update it with the ado tool first`);
       const ws = G.createScratch({ settings, run, repo: repo.name, branch: run.plannedBranch });
       run.workspace = ws;
       store.save(run);
@@ -397,6 +495,7 @@ const TOOLS = {
         next: [
           `ado repo_file list_directory: repositoryId ${repo.name}, path "/", recursive true, recursionDepth 10, version ${run.plannedBranch}, versionType Branch (repeat for deeper folders if needed)`,
           `ado repo_file get_content for each listed file (version ${run.plannedBranch}, versionType Branch) — the plugin writes each one into the folder; skip binaries (images, archives)`,
+          `always also ado repo_file get_content path "/.ipayout.json" (same version) — the repository's rules; a "not found" answer is fine`,
           "factory workspace_ready",
         ],
       };
@@ -412,9 +511,13 @@ const TOOLS = {
       need(run.state === "preparing_workspace" && run.workspace, "workspace_ready comes after workspace_prepare");
       const tree = run.evidence?.tree;
       need(tree, "no file list recorded yet — call ado repo_file list_directory on the planned branch first");
-      const max = policy.workspace?.max_files || 400;
-      need(tree.files.length <= max, `the repository has ${tree.files.length} files; the MCP-only workspace allows ${max} (policy workspace.max_files)`);
+      const repoMax = Number(G.repoConfig(run.workspace.worktree).maxFiles);
+      const max = Math.min(Number.isInteger(repoMax) && repoMax > 0 ? repoMax : policy.workspace?.max_files || 400, 5000);
+      need(tree.files.length <= max, `the repository has ${tree.files.length} files; the MCP-only workspace allows ${max} (repo .ipayout.json maxFiles, else policy workspace.max_files) — limit the import with .ipayout.json "paths"`);
       const skipped = new Set(a.skipped || []);
+      need(!skipped.has("/.ipayout.json"), "/.ipayout.json cannot be skipped — it holds the repository's rules");
+      need(existsSync(join(run.workspace.worktree, ".ipayout.json")) || run.evidence?.repoConfigAbsent,
+        `fetch the repository's rules first: ado repo_file get_content path "/.ipayout.json" (version ${run.plannedBranch}, versionType Branch) — the plugin records it, or Azure DevOps' "not found" answer`);
       const missing = tree.files.filter((f) => !skipped.has(f) && !existsSync(join(run.workspace.worktree, `.${f}`)));
       need(!missing.length, `not imported yet (${missing.length}): ${missing.slice(0, 15).join(", ")}${missing.length > 15 ? " …" : ""}`);
       run.workspace.baseRef = G.commitAll(run.workspace.worktree, `baseline ${run.plannedBranch} @ ${tree.commitId || "?"}`, me(run), { allowEmpty: true });
@@ -461,23 +564,31 @@ const TOOLS = {
 
   review_record: {
     description: "Record the independent reviewer's decision: approved | changes_requested | needs_human_review, findings [{severity,file,line,problem,fix}], acceptance coverage. Enforces the fix-cycle limit.",
-    schema: { runId: { type: "string" }, decision: { type: "string", enum: ["approved", "changes_requested", "needs_human_review"] }, findings: { type: "array" }, acceptance: { type: "array" }, summary: { type: "string" }, required: ["runId", "decision", "summary"] },
+    schema: { runId: { type: "string" }, decision: { type: "string", enum: ["approved", "changes_requested", "needs_human_review"] }, findings: { type: "array" }, acceptance: { type: "array" }, summary: { type: "string" }, evidence: { type: "array", description: "what the reviewer checked (from its JSON)" }, uncertainty: { type: "string" }, required: ["runId", "decision", "summary"] },
     run(a) {
       const run = store.get(a.runId);
+      oneOf(a.decision, ["approved", "changes_requested", "needs_human_review"], "decision");
       need(run.state === "reviewing", "review is recorded in state reviewing (after checks passed)");
       const current = hashDiff(run);
       // An approval must be of exactly the checked code; "changes requested" sends the run back to be fixed,
       // re-checked and re-reviewed anyway, so it is accepted even if the code moved.
       if (a.decision !== "changes_requested") need(current === run.checkedDiff, "code changed after the last checks — run checks again before review");
-      run.review = { ...run.review, decision: a.decision, findings: a.findings || [], acceptance: a.acceptance || [], summary: a.summary, reviewedDiff: current, at: new Date().toISOString() };
+      const at = new Date().toISOString();
+      const round = { at, decision: a.decision, findings: a.findings || [], summary: a.summary, evidence: a.evidence || [], uncertainty: a.uncertainty || null };
+      run.review = { ...run.review, decision: a.decision, findings: a.findings || [], acceptance: a.acceptance || [], summary: a.summary, evidence: a.evidence || [], uncertainty: a.uncertainty || null, reviewedDiff: current, at, rounds: [...(run.review.rounds || []), round] };
       store.save(run);
-      store.audit(run.id, { actor: "reviewer", event: "review", decision: a.decision, findings: (a.findings || []).length });
-      if (a.decision === "approved") store.transition(run, "awaiting_delivery_approval", { actor: "reviewer", reason: a.summary, force: true });
-      else if (a.decision === "needs_human_review") store.transition(run, "blocked", { actor: "reviewer", reason: `needs human review: ${a.summary}` });
+      store.audit(run.id, { actor: "reviewer", event: "review", decision: a.decision, findings: (a.findings || []).length, summary: a.summary });
+      if (a.decision === "approved") {
+        run.changedFiles = changed(run); // what the delivery prompt shows, and payout files from the baseline config
+        run.sensitive = sensitiveOf(run, run.changedFiles);
+        store.save(run);
+        store.transition(run, "awaiting_delivery_approval", { actor: "reviewer", reason: a.summary, force: true });
+      }
+      else if (a.decision === "needs_human_review") store.transition(run, "blocked", { actor: "reviewer", reason: `needs human review: ${a.summary}`, blockKind: "review" });
       else {
         run.review.cycles += 1;
         store.save(run);
-        if (run.review.cycles > policy.review.max_fix_cycles) store.transition(run, "blocked", { actor: "factory", reason: `review not approved after ${policy.review.max_fix_cycles} fix cycles — human review needed` });
+        if (run.review.cycles > policy.review.max_fix_cycles) store.transition(run, "blocked", { actor: "factory", reason: `review not approved after ${policy.review.max_fix_cycles} fix cycles — human review needed`, blockKind: "review" });
         else store.transition(run, "changes_requested", { actor: "reviewer", reason: a.summary, force: true });
       }
       return { state: run.state, cycles: run.review.cycles, limit: policy.review.max_fix_cycles };
@@ -492,13 +603,16 @@ const TOOLS = {
       need(run.workspace, "no workspace yet");
       need(["implementing", "running_checks", "reviewing", "changes_requested", "awaiting_delivery_approval"].includes(run.state), `cannot commit in state ${run.state}`);
       const ws = run.workspace;
-      if (!G.git(["status", "--porcelain"], { cwd: ws.worktree }).out) return { committed: false, reason: "nothing to commit", sha: run.commit?.sha };
+      run.changedFiles = changed(run);
+      run.sensitive = sensitiveOf(run, run.changedFiles);
+      store.save(run);
+      if (!G.git(["status", "--porcelain"], { cwd: ws.worktree }).out) return { committed: false, reason: "nothing to commit", sha: run.commit?.sha, payoutCode: run.sensitive.files };
       const msg = a.message.includes(`AB#${run.workItemId}`) ? a.message : `${a.message}\n\nAB#${run.workItemId}`;
       const sha = G.commitAll(ws.worktree, msg, me(run));
       run.commit = { sha, message: msg, at: new Date().toISOString() };
       store.save(run);
       store.audit(run.id, { actor: "factory", event: "commit", sha });
-      return { committed: true, sha };
+      return { committed: true, sha, changedFiles: run.changedFiles, payoutCode: run.sensitive.files, ...(run.sensitive.files.length ? { payoutReviewers: run.sensitive.reviewers, payoutLabel: run.sensitive.label } : {}) };
     },
   },
 
@@ -512,14 +626,17 @@ const TOOLS = {
       need(run.state === "awaiting_delivery_approval" || run.state === "pushing_branch", `delivery needs state awaiting_delivery_approval (is ${run.state})`);
       need(run.review.decision === "approved", "review is not approved");
       need(run.approvals.delivery || !policy.approvals.delivery, "the user has not approved delivery");
+      if (run.state === "awaiting_delivery_approval" && run.approvals.delivery) need(run.approvals.delivery.diff === hashDiff(run), "the code changed after the delivery approval — run checks, review and the delivery approval again");
       if (run.state === "awaiting_delivery_approval") {
         need(hashDiff(run) === run.review.reviewedDiff, "code changed after review — run checks and review again");
+        run.changedFiles = changed(run);
+        run.sensitive = sensitiveOf(run, run.changedFiles);
         if (policy.ledger?.enabled !== false) {
           run.ledgerDate = run.ledgerDate || new Date().toISOString();
-          run.ledger = writeLedger(run, LEDGER_DIR, G.changedFiles(run).filter((f) => !f.startsWith(`${LEDGER_DIR}/`)));
+          run.ledger = writeLedger(run, LEDGER_DIR, run.changedFiles, store.readAudit(run.id, 2000));
         }
         const list = G.changes(run);
-        const outside = G.outsidePaths(list.map((c) => c.path), ws.paths, LEDGER_DIR);
+        const outside = G.outsidePaths(list.map((c) => c.path), ws.paths, run.ledger);
         need(!outside.length, `changes outside the project folder(s) ${JSON.stringify(ws.paths)} (repo .ipayout.json paths): ${outside.join(", ")}`);
         const bad = list.filter((c) => c.status !== "A" && c.status !== "M");
         need(!bad.length, `the MCP can only create or update files; these need a human: ${bad.map((c) => `${c.status} ${c.path}`).join(", ")}`);
@@ -527,6 +644,10 @@ const TOOLS = {
           need(G.isPlainFile(join(ws.worktree, c.path)), `only plain files can be delivered; ${c.path} is a link or special file — remove it, then run checks and review again`);
           const buf = readFileSync(join(ws.worktree, c.path));
           need(!G.isProbablyBinary(buf), `binary file cannot be delivered through the MCP: ${c.path}`);
+          if (c.status === "M") {
+            const why = G.encodingChange(G.baselineFile(run, c.path), buf);
+            need(!why, `${c.path}: ${why} — keep the file's original line endings/BOM (only the intended lines may change), then run checks and review again`);
+          }
           return { path: `/${c.path}`, action: c.status === "A" ? "create" : "update", content: buf.toString("utf8") };
         });
         need(files.length, "nothing to deliver");
@@ -581,13 +702,86 @@ const TOOLS = {
   },
 
   run_cancel: {
-    description: "Cancel a run (safe stop). Keeps the worktree and branch for inspection; nothing remote is changed.",
+    description: "Cancel a run of this session's project (safe stop). Keeps the workspace and branch for inspection. For the next 15 minutes the plugin still allows releasing the claim on its ticket: remove the claude-active tag, give the ticket back to its previous assignee, a comment, and the audit record (audit_export).",
     schema: { runId: { type: "string" }, reason: { type: "string" }, required: ["runId"] },
     run(a) {
       const run = store.get(a.runId);
+      needRunInSession(run);
       need(!TERMINAL.includes(run.state), `run is already ${run.state}`);
+      run.releaseUntil = new Date(Date.now() + 15 * 60_000).toISOString();
+      store.save(run);
       store.transition(run, "cancelled", { actor: "user", reason: a.reason || "cancelled by user" });
-      return { state: "cancelled", worktree: run.workspace?.worktree || null };
+      const unassign = run.kind === "ticket" && !run.claim?.previousAssignee;
+      return {
+        state: "cancelled", worktree: run.workspace?.worktree || null, releaseUntil: run.releaseUntil,
+        release: run.kind === "ticket" ? [
+          `ado wit_work_item_write update #${run.workItemId}: remove the tag claude-active (send the full tag list)${unassign ? ", AssignedTo empty (it was unassigned before the run)" : ""}; state unchanged`,
+          `ado wit_work_item_comment_write #${run.workItemId}: "🤖 Claude Code run ${run.id} cancelled: ${a.reason || "by the user"}."`,
+          "factory audit_export, then attach it to the ticket",
+        ] : [],
+      };
+    },
+  },
+
+  audit_export: {
+    description: "Write the run's full audit record (who requested, approvals, critic, every check, each review round, Azure DevOps results, guard blocks — a timeline) for the ticket, so everyone with access to the board can see it. Then ado wit_work_item_attachment_upload with content \"@ipayout:audit\" (the plugin inserts the exact record) and wit_work_item_attachment_link with the URL the plugin reports. Use at completion, and when a run is blocked or cancelled.",
+    schema: { runId: { type: "string" }, required: ["runId"] },
+    run(a) {
+      const run = store.get(a.runId);
+      needRunInSession(run);
+      const entry = ledgerEntry(run, run.changedFiles || [], store.readAudit(run.id, 2000));
+      const text = renderLedger(entry);
+      const file = join(store.dir, `${run.id}.record.md`);
+      writeFileSync(file, text);
+      const fileName = `ipayout-run-${run.id}.md`;
+      run.auditExport = { file, fileName, sha: createHash("sha256").update(text).digest("hex").slice(0, 16), at: new Date().toISOString() };
+      if (run.evidence?.auditAttachment) delete run.evidence.auditAttachment; // a new export replaces an older upload
+      store.save(run);
+      store.audit(run.id, { actor: "factory", event: "audit_exported", sha: run.auditExport.sha });
+      return {
+        fileName, bytes: Buffer.byteLength(text), state: run.state,
+        upload: { action: "ado wit_work_item_attachment_upload", input: { project: run.project, fileName, content: "@ipayout:audit" } },
+        then: `ado wit_work_item_attachment_link {project: "${run.project}", workItemId: ${run.workItemId}, attachmentUrl: <the URL the plugin reports after the upload>, comment: "🤖 Claude Code audit record of run ${run.id}"}`,
+      };
+    },
+  },
+
+  runs_cleanup: {
+    description: "Free disk space: delete the local workspaces of finished runs (completed, failed, cancelled) older than olderThanDays (default 14). Run records and audit logs are kept. Shows what was removed.",
+    schema: { olderThanDays: { type: "number" } },
+    run(a) {
+      const days = Number.isFinite(a.olderThanDays) && a.olderThanDays >= 0 ? a.olderThanDays : 14;
+      const cutoff = Date.now() - days * 86_400_000;
+      const removed = [];
+      const runs = store.list();
+      const inUse = new Set(runs.filter((r) => !TERMINAL.includes(r.state)).map((r) => r.workspace?.worktree).filter(Boolean));
+      const root = scratchRoot(settings);
+      for (const r of runs) {
+        const wt = r.workspace?.worktree;
+        if (!TERMINAL.includes(r.state) || !wt || !existsSync(wt) || Date.parse(r.updated) > cutoff || inUse.has(wt)) continue;
+        if (!isInside(root, wt) && !isInside(join(settings.workspaceRoot, ".ipayout"), wt)) continue; // only the plugin's own workspace folders
+        rmSync(wt, { recursive: true, force: true });
+        removed.push({ run: r.id, state: r.state, workspace: wt });
+      }
+      return { olderThanDays: days, removed };
+    },
+  },
+
+  run_unblock: {
+    description: "Lift a review block (review limit reached or 'needs human review') after the USER looked at the findings and decided to continue: back to implementing with a fresh fix-round count; checks and an independent review are needed again. Claude Code always asks the user to confirm.",
+    schema: { runId: { type: "string" }, reason: { type: "string", description: "the user's decision, in their words" }, required: ["runId", "reason"] },
+    run(a) {
+      const run = store.get(a.runId);
+      needRunInSession(run);
+      need(run.state === "blocked" && run.blockKind === "review", "only a run blocked by its review is unblocked here (other blocks continue where they stopped)");
+      run.review = { ...run.review, cycles: 0, decision: null, reviewedDiff: null };
+      run.checkedDiff = null;
+      delete run.approvals.delivery; // continuing to fix is not a delivery approval
+      if (run.critique) delete run.critique.delivery;
+      store.save(run);
+      store.audit(run.id, { actor: "user", event: "unblocked", reason: a.reason });
+      store.transition(run, "implementing", { actor: "user", reason: `unblocked: ${a.reason}`, force: true });
+      return { state: "implementing", note: "fix, run_checks, then the reviewer again" };
     },
   },
 };
@@ -606,7 +800,7 @@ async function handle(msg) {
   const { id, method, params } = msg;
   if (id === undefined) return;
   try {
-    if (method === "initialize") return send({ id, result: { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "ipayout-factory", version: "4.0.0" } } });
+    if (method === "initialize") return send({ id, result: { protocolVersion: params?.protocolVersion || "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "ipayout-factory", version: PLUGIN_VERSION } } });
     if (method === "ping") return send({ id, result: {} });
     if (method === "tools/list") return send({ id, result: { tools: toolList() } });
     if (method === "tools/call") {

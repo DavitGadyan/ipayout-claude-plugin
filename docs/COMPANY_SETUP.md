@@ -68,6 +68,58 @@ Columns → **+ Add column** "In Progress", mapped to the in-progress state (for
 *Development*) → **+ Add column** "In Review", mapped to the review state → order Open → In Progress → In Review →
 Done → Save. `/ipayout:admin` checks this and gives the clicks.
 
-## 6. Policy (optional)
-`plugins/ipayout/config.json` holds only neutral policy: approvals, critic, review fix cycles, branch prefix,
-check timeouts, change records, workspace size limit. Change it in your plugin repo if needed.
+## 6. Payout (sensitive) code
+In the repository's `.ipayout.json`:
+```json
+{ "sensitive": { "paths": ["src/Payouts/"], "reviewers": ["payout-lead@company.com"], "label": "payout-code" } }
+```
+Then Claude always asks before planning and before delivering changes there (also in auto mode), the critic and the
+reviewer check money, idempotency and ledger rules strictly, and the draft PR gets the label and those reviewers
+(the plugin refuses the PR without the label). To make **two approvals mandatory**, add a branch policy on the
+default branch: Repos → Branches → … → Branch policies → **Automatically included reviewers** → the payout group,
+**Required**, path filter `/src/Payouts/*`, and **Require a minimum number of reviewers: 2**. Azure DevOps enforces
+it on the server, for people and for Claude alike.
+
+## 7. Audit trail — who changed what, visible to everyone
+- **In the repository:** every PR carries its change record `changes/<requester>/<date>-wi<id>.md` — requester,
+  acceptance criteria, clarifications, plan, approvals (who, when), critic verdicts, every check with its exit code,
+  each review round, payout files, and a timeline including any action the safety guard blocked. It is reviewed with
+  the code and kept in git history after the merge.
+- **On the ticket:** each run attaches its complete audit record (`ipayout-run-<run>.md`, also for blocked or
+  cancelled runs), so the board shows what happened even without a PR. The plugin inserts the exact record — Claude
+  cannot edit it on the way.
+- **`/ipayout:history`** reads everyone's change records from Azure Repos (no clone needed), grouped by requester,
+  exportable as CSV.
+- The local run log (`%USERPROFILE%\.ipayout\runs`) stays on the developer's machine; `/ipayout:runs cleanup`
+  removes old workspaces.
+
+## 8. Claims and parallel work
+`/ipayout:ticket` assigns the ticket and tags it `claude-active` the moment a developer picks it, then checks that
+nobody else claimed it at the same time; cancelling gives it back. Before planning and before delivery it lists
+other open pull requests that change the same files. `/ipayout:board` shows open PRs and claims older than 24 hours
+without a PR.
+
+## 9. Policy (optional)
+`plugins/ipayout/config.json` holds only neutral policy, changed in your fork of the plugin repository:
+- `states.active` / `states.review`: `"auto"` (by state category) or a state name, or `{"Issue": "Development",
+  "*": "Doing"}` when the category rule picks the wrong state of a custom process.
+- `review.max_fix_cycles` (3), `protected_branches`, `branch_prefix`, `eligible.work_item_types`,
+  `triage` limits, `checks` timeouts, `workspace.max_files` (a repository can raise it with `.ipayout.json`
+  `maxFiles`), change records.
+- Approvals are one Claude Code prompt each; each user may choose approval mode `auto` (no plan/delivery prompts),
+  which never skips payout code, triage, new tickets or lifting a review block.
+
+## 10. Large companies on Windows — IT checklist
+- **Software:** Node.js 20+ and Git on every developer PC (winget, Intune or SCCM).
+- **npm:** if the public registry is blocked, mirror `@azure-devops/mcp` (version in `scripts/lib/prereqs.mjs`) in
+  your Azure Artifacts feed and set `npm config set registry <feed URL>` for users.
+- **Proxy / TLS inspection:** `npm config set proxy …` / `https-proxy …`; the company root certificate in
+  `NODE_EXTRA_CA_CERTS`.
+- **Antivirus / EDR:** allow `%USERPROFILE%\.claude\plugins`, `%USERPROFILE%\AppData\Local\npm-cache\_npx`,
+  `%USERPROFILE%\.ipayout` and `%USERPROFILE%\ipayout-work` (Node starting git, cmd.exe and npx).
+- **Sign-in:** the organization must use Microsoft Entra ID; grant admin consent once if users can't; guests or
+  people in several tenants set the plugin option *Microsoft Entra tenant*.
+- **Virtual desktops (AVD, Citrix) with non-persistent profiles:** set the user environment variable
+  `IPAYOUT_DATA_DIR` to a persistent folder so unfinished runs survive sign-out.
+- **Large repositories:** list the folders tickets may change in `.ipayout.json` `paths` (only those are copied);
+  Azure DevOps rate limits (HTTP 429) slow imports of very large folders.

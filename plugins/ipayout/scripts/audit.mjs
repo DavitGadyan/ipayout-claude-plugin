@@ -7,18 +7,63 @@
 //     content) → told to Claude and shown to the user, not only logged;
 //  5. board approvals (triage_approve, ticket_draft_approve) → stored in the session with an expiry for the guard;
 //     every `ado` response → items read from the project, type states, applied changes, created items (captureBoard).
-import { readFileSync } from "node:fs";
-import { loadSettings } from "./lib/settings.mjs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { PLUGIN_ROOT, loadSettings } from "./lib/settings.mjs";
 import { RunStore, TERMINAL, redact } from "./lib/runs.mjs";
 import { FRESH_BOARD_STATE, readSession, updateSession, validateContext, writeSession } from "./lib/session.mjs";
-import { capture, captureBoard, responseObjects } from "./lib/evidence.mjs";
+import { capture, captureBoard, changeRecordIn, responseObjects } from "./lib/evidence.mjs";
+import { parseLedger } from "./lib/ledger.mjs";
+import { join } from "node:path";
 import { isApprovalId } from "./lib/approvals.mjs";
 import { importFile } from "./lib/git.mjs";
 
 const FACTORY = "mcp__plugin_ipayout_factory__"; // exact names: another server called "*_factory" must not count
+const HOOK_VERSION = (() => { try { return JSON.parse(readFileSync(join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"), "utf8")).version; } catch { return null; } })();
 const ADO = "mcp__plugin_ipayout_ado__";
 const failedResponse = (r) => /"isError"\s*:\s*true/.test(JSON.stringify(r || ""));
 const sameText = (a, b) => String(a ?? "").toLowerCase() === String(b ?? "").toLowerCase();
+
+/** The run's audit record attached to its ticket: the URL from Azure DevOps' answer, then the link. */
+function recordAuditAttachment(store, tool, input, response, out) {
+  const name = tool.split("__").pop();
+  if (failedResponse(response)) return;
+  if (name === "wit_work_item_attachment_upload") {
+    const runId = String(input.fileName || "").match(/^ipayout-run-(wi[\w.-]+)\.md$/)?.[1];
+    if (!runId) return;
+    let run;
+    try { run = store.get(runId); } catch { return; }
+    const url = responseObjects(response).map((o) => o?.url || o?.attachmentUrl).find((u) => typeof u === "string" && /^https:\/\//.test(u));
+    if (!url) return;
+    run.evidence ||= { workItem: [], branch: null, pr: null, reviewers: [], prComments: [] };
+    run.evidence.auditAttachment = { url, at: new Date().toISOString(), sha: run.auditExport?.sha || null };
+    store.save(run);
+    store.audit(run.id, { actor: "azure-devops", event: "audit_uploaded", url });
+    out.notes.push(`ipayout: audit record uploaded — now link it: wit_work_item_attachment_link {workItemId: ${run.workItemId}, attachmentUrl: "${url}"}`);
+  }
+  if (name === "wit_work_item_attachment_link") {
+    for (const run of store.list()) {
+      if (Number(run.workItemId) !== Number(input.workItemId) || run.evidence?.auditAttachment?.url !== input.attachmentUrl) continue;
+      run.evidence.auditAttachment.linked = new Date().toISOString();
+      store.save(run);
+      store.audit(run.id, { actor: "azure-devops", event: "audit_linked", workItemId: run.workItemId });
+    }
+  }
+}
+
+/** Change records read from Azure Repos → a per-project cache, so /ipayout:history shows everyone's requests. */
+function cacheChangeRecord(settings, session, input, response) {
+  const entry = changeRecordIn(input, response, settings.config.ledger?.dir || "changes", parseLedger);
+  if (!entry) return;
+  const dir = join(settings.dataDir, "history");
+  const file = join(dir, `${String(session.org).replace(/[^\w.-]/g, "_")}__${String(session.project).replace(/[^\w.-]/g, "_")}.json`);
+  mkdirSync(dir, { recursive: true });
+  let all = {};
+  try { all = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}; } catch { all = {}; }
+  all[`${entry.repository || ""}:${entry.runId}`] = entry;
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(all));
+  renameSync(tmp, file);
+}
 
 /** An approval the factory returned (its own response, not Claude's words) → the session, with this hook's expiry. */
 /** The factory's own proposal / draft (not Claude's words): the guard shows exactly this when asking to confirm. */
@@ -56,6 +101,11 @@ export function handlePostToolUse(data, settings = loadSettings()) {
   }
   storeApproval(settings, sid, tool, data.tool_response);
   storePending(settings, sid, tool, data.tool_response);
+  // the plugin was updated while Claude kept running: servers (old) and hooks/skills (new) differ
+  if (tool.startsWith(FACTORY) && HOOK_VERSION) {
+    const v = responseObjects(data.tool_response).find((o) => typeof o?.pluginVersion === "string")?.pluginVersion;
+    if (v && v !== HOOK_VERSION) out.warnings.push(`ipayout was updated (${v} → ${HOOK_VERSION}) while Claude was running. Quit Claude completely and open it again before continuing, so every part runs the same version.`);
+  }
   if (tool === `${FACTORY}run_start`) {
     const m = cut(data.tool_response, 4000).match(/\\?"id\\?":\s*\\?"(wi[\w.-]+)\\?"/);
     if (m) writeSession(settings.dataDir, sid, { currentRun: m[1] });
@@ -70,6 +120,9 @@ export function handlePostToolUse(data, settings = loadSettings()) {
     for (const e of board.events) if (isApprovalId(e.log)) { const { log, ...event } = e; store.audit(log, event); }
     out.notes.push(...board.notes);
   }
+
+  if (tool.startsWith(ADO) && session) recordAuditAttachment(store, tool, input, data.tool_response, out);
+  if (tool === `${ADO}repo_file` && session) cacheChangeRecord(settings, session, input, data.tool_response);
 
   if (tool.startsWith(ADO)) {
     for (const run of active) {
@@ -89,6 +142,8 @@ export function handlePostToolUse(data, settings = loadSettings()) {
         }
       } else if (what && typeof what === "object") {
         if (what.warn) out.warnings.push(`ipayout: ${what.what}. Stop and tell the user; this file must be fixed in Azure Repos.`);
+        if (what.tell) out.warnings.push(`ipayout: ${what.tell}`);
+        if (what.note) out.notes.push(`ipayout: ${what.note}`);
         what = what.what;
       }
       if (what) {
