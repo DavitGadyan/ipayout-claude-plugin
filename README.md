@@ -52,9 +52,13 @@ Process map: open [docs/ipayout-phase1-architecture.html](docs/ipayout-phase1-ar
 
 ## Install (each user, ~10 minutes — Windows, macOS or Linux)
 Works in the Claude desktop app (Windows, macOS), Claude Code in a terminal and VS Code (all three systems).
-1. Install **Node.js 20+** and **Git** (or let `/ipayout:setup` do it) — Windows:
-   `winget install --id OpenJS.NodeJS.LTS --exact --source winget` and `winget install --id Git.Git --exact --source winget`;
-   macOS: `brew install node git`; Linux: your package manager (see the guide). Then **restart Claude completely**.
+1. Install **Git** and **Node.js 20+** with one command (the Claude app needs Git to add the plugin; the plugin needs
+   Node.js). Windows PowerShell:
+   `irm https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.ps1 | iex` ·
+   macOS / Linux Terminal:
+   `curl -fsSL https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.sh | bash`.
+   It installs only what is missing (and adds the plugin when the `claude` command exists). Then **restart Claude
+   completely**.
 2. Desktop app: **Code** tab → **+** → **Plugins** → **Add marketplace** → **`DavitGadyan/ipayout-claude-plugin`**
    → install **ipayout**. Terminal/VS Code: `/plugin marketplace add DavitGadyan/ipayout-claude-plugin`, then
    `/plugin install ipayout@ipayout-tools`. Enter your **Azure DevOps organization** (the part after

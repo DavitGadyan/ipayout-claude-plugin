@@ -1,0 +1,94 @@
+// The one-command installers at the repository root (install.ps1, install.sh): the Claude app needs Git before it can
+// add the plugin's marketplace, and the plugin needs Node.js — so these run BEFORE the plugin exists on the computer.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const REPO = join(ROOT, "..", "..");
+const PS1 = readFileSync(join(REPO, "install.ps1"), "utf8");
+const SH = readFileSync(join(REPO, "install.sh"), "utf8");
+const marketplace = JSON.parse(readFileSync(join(REPO, ".claude-plugin", "marketplace.json"), "utf8"));
+const { platformGuide } = await import("../scripts/lib/guidance.mjs");
+const { MIN_NODE_MAJOR } = await import("../scripts/lib/prereqs.mjs");
+const URL_BASE = "https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/";
+const code = (text, comment) => text.split("\n").filter((l) => !l.trim().startsWith(comment)).join("\n");
+
+test("installers: the same packages, versions and plugin id as the plugin itself", () => {
+  const id = `${marketplace.plugins[0].name}@${marketplace.name}`;
+  for (const [name, text] of [["install.ps1", PS1], ["install.sh", SH]]) {
+    assert.match(text, new RegExp(id.replace(/[.@]/g, "\\$&")), `${name}: plugin id ${id}`);
+    assert.match(text, /DavitGadyan\/ipayout-claude-plugin/, `${name}: marketplace`);
+    assert.match(text, new RegExp(`MIN_?NODE\\s*=\\s*${MIN_NODE_MAJOR}\\b`, "i"), `${name}: Node.js ${MIN_NODE_MAJOR}+`);
+    assert.doesNotMatch(text, /[^\x09\x0a\x0d\x20-\x7e]/, `${name}: ASCII only (Windows PowerShell 5.1 reads downloaded text as ANSI)`);
+  }
+  const win = platformGuide("win32").install;
+  for (const pkg of ["Git.Git", "OpenJS.NodeJS.LTS"]) {
+    assert.ok(win.node.includes(pkg) || win.git.includes(pkg), `${pkg} is the plugin's own winget id`);
+    assert.match(PS1, new RegExp(`'${pkg.replace(/\./g, "\\.")}'`));
+  }
+});
+
+test("install.ps1: safe under `irm | iex` (no exit that closes the window, no nested download-and-run)", () => {
+  const body = code(PS1, "#");
+  assert.doesNotMatch(body, /\bexit\b/i, "exit would close the user's PowerShell window under iex");
+  assert.doesNotMatch(body, /\b(Invoke-Expression|iex|Invoke-WebRequest|irm|DownloadString)\b/i, "it runs nothing else from the internet");
+  assert.match(body, /function Install-Ipayout[\s\S]*\nInstall-Ipayout\s*$/, "one function, called once at the end (a cut download runs nothing)");
+  assert.match(body, /Update-SessionPath/, "finds Git and Node.js right after installing them");
+  // parse it with PowerShell where available (GitHub's Windows and Linux runners have it)
+  for (const shell of ["pwsh", "powershell"]) {
+    const probe = spawnSync(shell, ["-NoProfile", "-Command", "$PSVersionTable.PSVersion.Major"], { encoding: "utf8" });
+    if (probe.status !== 0) continue;
+    const r = spawnSync(shell, ["-NoProfile", "-Command", `$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('${join(REPO, "install.ps1").replace(/'/g, "''")}', [ref]$null, [ref]$e); if ($e) { $e | ForEach-Object { $_.ToString() }; exit 1 }`], { encoding: "utf8" });
+    assert.equal(r.status, 0, `PowerShell parse errors:\n${r.stdout}${r.stderr}`);
+    break;
+  }
+});
+
+test("install.sh: valid bash, checks every Node.js download, a cut download runs nothing", () => {
+  const body = code(SH, "#");
+  assert.match(body, /SHASUMS256\.txt[\s\S]*expected[\s\S]*actual/, "checksum checked");
+  assert.match(body, /\nmain "\$@"\s*$/, "everything runs from main, called on the last line");
+  assert.doesNotMatch(body, /curl[^\n|]*\|\s*(sudo\s+)?(-E\s+)?bash/, "it pipes nothing else into a shell");
+  const bash = spawnSync("bash", ["-n", join(REPO, "install.sh")], { encoding: "utf8" });
+  if (!bash.error) assert.equal(bash.status, 0, bash.stderr);
+});
+
+test("install.sh: with Git and Node.js present it installs nothing and adds the plugin through the claude command", { skip: process.platform === "win32" }, () => {
+  const tmp = mkdtempSync(join(tmpdir(), "ipayout-installer-"));
+  const bin = join(tmp, "bin");
+  mkdirSync(bin);
+  const log = join(tmp, "calls.log");
+  const stub = (name, body) => { writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`); chmodSync(join(bin, name), 0o755); };
+  for (const c of ["uname", "sed", "grep", "awk", "mktemp", "cat"]) {
+    const real = spawnSync("bash", ["-c", `command -v ${c}`], { encoding: "utf8" }).stdout.trim();
+    if (real) symlinkSync(real, join(bin, c));
+  }
+  stub("git", 'echo "git version 2.47.0"');
+  stub("node", 'echo "v22.11.0"');
+  stub("claude", `echo "claude $*" >> "${log}"`);
+  stub("brew", `echo "brew $*" >> "${log}"; exit 1`);
+  stub("sudo", `echo "sudo $*" >> "${log}"; exit 1`);
+  const r = spawnSync("/bin/bash", [join(REPO, "install.sh")], { encoding: "utf8", env: { PATH: bin, HOME: tmp } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /OK {2}Git: git version 2\.47\.0[\s\S]*OK {2}Node\.js: v22\.11\.0/);
+  const calls = readFileSync(log, "utf8");
+  assert.match(calls, /claude plugin marketplace list\nclaude plugin marketplace add DavitGadyan\/ipayout-claude-plugin\nclaude plugin install ipayout@ipayout-tools/);
+  assert.doesNotMatch(calls, /brew|sudo/, "nothing installed when nothing is missing");
+  assert.match(r.stdout, /Quit Claude completely[\s\S]*\/ipayout:start/);
+});
+
+test("docs: README, INSTALL and the guide give the same one-line commands, and they point at the real files", () => {
+  const ps = `irm ${URL_BASE}install.ps1 | iex`;
+  const sh = `curl -fsSL ${URL_BASE}install.sh | bash`;
+  for (const f of ["README.md", join("docs", "INSTALL.md"), join("docs", "ipayout-guide.html")]) {
+    const text = readFileSync(join(REPO, f), "utf8");
+    assert.ok(text.includes(ps), `${f}: Windows command`);
+    assert.ok(text.includes(sh), `${f}: macOS/Linux command`);
+  }
+  assert.match(readFileSync(join(REPO, "docs", "INSTALL.md"), "utf8"), /Git is required to add marketplaces/);
+});

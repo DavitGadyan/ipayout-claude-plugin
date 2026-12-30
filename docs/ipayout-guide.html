@@ -342,7 +342,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <ul class="need">
         <li><strong>Claude desktop app</strong> (or Claude Code in a terminal / VS Code), kept up to date.</li>
         <li><strong>Azure DevOps work account</strong> with access to the ticket board and the code.</li>
-        <li><strong>Node.js and Git</strong> — <code>/ipayout:setup</code> can install them.</li>
+        <li><strong>Git and Node.js</strong> — one command installs them (Install step 1). The Claude app needs Git to add the plugin.</li>
         <li><strong>Chrome or Edge</strong> with the <strong>Claude browser extension</strong> — Claude reads your projects and board there, where you are already signed in. Required.</li>
         <li>The Microsoft sign-in for changes opens in the same browser. No passwords or tokens.</li>
       </ul>
@@ -353,16 +353,12 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <h2><span class="num">03</span>Install</h2>
       <p class="sub">Once per computer, about 10 minutes. Same steps on Windows, macOS and Linux.</p>
       <div class="parts">
-        <details class="part" id="step-tools"><summary><span class="step-n">1</span>Node.js and Git<span class="hint">or let setup do it</span></summary>
+        <details class="part" id="step-tools"><summary><span class="step-n">1</span>Git and Node.js<span class="hint">one command, first</span></summary>
           <div class="body">
-            <p>Skip this if you like — step 5 offers to install them. Otherwise run one line:</p>
-            <div class="table-wrap"><table class="os">
-              <tbody>
-                <tr><td>Windows (PowerShell)</td><td><code>winget install --id OpenJS.NodeJS.LTS -e; winget install --id Git.Git -e</code></td></tr>
-                <tr><td>macOS (Terminal)</td><td><code>brew install node git</code></td></tr>
-                <tr><td>Linux (Ubuntu)</td><td><code>sudo apt-get install -y nodejs git</code> (Node.js 20+; else nodejs.org)</td></tr>
-              </tbody>
-            </table></div>
+            <p>Do this first: the Claude app needs Git to add the plugin (“Git is required to add marketplaces”), and the plugin needs Node.js 20+. The command installs only what is missing; with Claude Code in a terminal it also adds the plugin. Then quit Claude completely and open it again.</p>
+            <div class="code"><div class="code-head"><span>Windows — PowerShell (click Yes when Windows asks)</span><button class="copy" type="button">Copy</button></div><pre><code>irm https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.ps1 | iex</code></pre></div>
+            <div class="code"><div class="code-head"><span>macOS / Linux — Terminal (may ask for your password)</span><button class="copy" type="button">Copy</button></div><pre><code>curl -fsSL https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.sh | bash</code></pre></div>
+            <p>By hand instead: Windows <code>winget install --id Git.Git -e; winget install --id OpenJS.NodeJS.LTS -e</code> · macOS <code>brew install git node</code> · Linux your package manager (Node.js 20+; else nodejs.org).</p>
           </div>
         </details>
         <details class="part" id="step-plugin"><summary><span class="step-n">2</span>Add the plugin<span class="hint">Plugins → Add marketplace</span></summary>
@@ -533,6 +529,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <p class="sub">Run <code>/ipayout:start</code> (or <code>/ipayout:setup</code>) — Claude sets up what is missing and asks you only what it cannot find. Or search:</p>
       <input id="trouble-filter" class="filter" type="search" placeholder="e.g. sign-in, proxy, board" autocomplete="off" aria-label="Search problems">
       <div class="parts" id="trouble-list">
+        <details class="part"><summary>“Git is required to add marketplaces”</summary><div class="body"><p>Run the one command of Install step 1, then quit Claude completely and open it again.</p></div></details>
         <details class="part"><summary>ipayout tools missing, “Connection closed”</summary><div class="body"><p>Run <code>/ipayout:start</code>: Claude checks Node.js and installs it after one question; then quit and reopen Claude. Before 6.1 the tools also vanished while the organization was empty: update the plugin.</p></div></details>
         <details class="part"><summary>“Saved: ipayout uses the organization …”</summary><div class="body"><p>Type <code>/reload-plugins</code>, then <em>done</em>. Still no Azure DevOps tools: <code>/mcp</code> → <strong>plugin:ipayout:ado</strong> → <strong>Reconnect</strong>.</p></div></details>
         <details class="part"><summary>Browser extension not connected</summary><div class="body"><p>Type <code>/chrome</code>, turn on <strong>Enabled by default</strong>, then type <em>done</em>. Not installed yet: type <em>install</em> — Claude opens its page in your browser.</p></div></details>

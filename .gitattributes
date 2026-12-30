@@ -1,0 +1,2 @@
+# install.sh runs in bash (macOS, Linux): never Windows line endings
+install.sh text eol=lf

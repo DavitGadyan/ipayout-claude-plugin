@@ -24,32 +24,40 @@ It works the same on **Windows, macOS and Linux**, in the **Claude desktop app**
 
 ## Install (once per computer, about 10 minutes)
 
-### 1. Install Node.js and Git
+### 1. Install Git and Node.js (one command)
 
-*Prefer not to type commands? Skip to step 3: `/ipayout:setup` (step 6) offers to install them on Windows and macOS
-and shows the exact commands on Linux.*
+The Claude app needs **Git** before it can add the plugin ("Git is required to add marketplaces"), and the plugin
+needs **Node.js 20 or later**. The plugin cannot install them itself (it is not on the computer yet), so run this
+once. It installs only what is missing, and with Claude Code in a terminal it also adds the plugin.
+
+**Windows** — open **PowerShell** (Start menu → type *PowerShell* → Enter), paste, press Enter, click **Yes** when
+Windows asks:
+```powershell
+irm https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.ps1 | iex
+```
+
+**macOS / Linux** — open **Terminal**, paste, press Enter (it may ask for your password):
+```bash
+curl -fsSL https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.sh | bash
+```
+
+<details><summary>Or install them by hand</summary>
 
 **Windows** — PowerShell (approve each Windows prompt):
 ```powershell
-winget install --id OpenJS.NodeJS.LTS --exact --source winget
 winget install --id Git.Git --exact --source winget
+winget install --id OpenJS.NodeJS.LTS --exact --source winget
 ```
+No winget (company computer)? Install [Git](https://git-scm.com/download/win) and the
+[Node.js LTS installer](https://nodejs.org/en/download), or ask IT.
 
-**macOS** — Terminal:
-```bash
-brew install node git
-```
-No Homebrew? Install the macOS package from [nodejs.org](https://nodejs.org), then run `xcode-select --install`.
+**macOS** — Terminal: `brew install git node`. No Homebrew? Run `xcode-select --install` (Git) and install the macOS
+package from [nodejs.org](https://nodejs.org).
 
-**Linux** — terminal. Debian / Ubuntu:
-```bash
-sudo apt-get install -y git
-curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs
-```
-Fedora / RHEL:
-```bash
-sudo dnf install -y git nodejs
-```
+**Linux** — Debian / Ubuntu: `sudo apt-get install -y git`, then
+`curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs`.
+Fedora / RHEL: `sudo dnf install -y git nodejs`.
+</details>
 
 Check: `node --version` shows **v20** or later and `git --version` shows a version.
 
@@ -259,6 +267,7 @@ are stuck anyway, run **`/ipayout:setup`** — it checks everything and says wha
 
 | You see | Do this |
 |---|---|
+| "Git is required to add marketplaces" (desktop app, Add marketplace) | Run the one command of step 1, then quit Claude completely and open it again (step 2). |
 | "ipayout is not set up yet" / "not ready on this computer" when a session starts | Type `/ipayout:start` — Claude installs and sets up what is missing (it asks before installing). |
 | "Saved: ipayout uses the organization …" | Type `/reload-plugins`, then *done*. Still no Azure DevOps tools: `/mcp` → **plugin:ipayout:ado** → **Reconnect**. |
 | "The Claude browser extension is not connected" | Type `/chrome` and turn on **Enabled by default**, then type *done*. Not installed yet: step 5. |
