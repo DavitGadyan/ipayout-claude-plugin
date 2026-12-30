@@ -4,7 +4,7 @@ ipayout turns an Azure Boards ticket into a tested, reviewed **draft pull reques
 and the delivery; a person always merges.
 
 It works the same on **Windows, macOS and Linux**, in the **Claude desktop app** (Code tab; Windows and macOS), in
-**Claude Code in a terminal** (all three), or in **VS Code** (all three). This guide is for plugin version **6.1.0**.
+**Claude Code in a terminal** (all three), or in **VS Code** (all three). This guide is for plugin version **6.2.0**.
 
 > A readable version with a table of contents and per-system tabs: open **[ipayout-guide.html](ipayout-guide.html)**
 > in a browser.
@@ -28,7 +28,9 @@ It works the same on **Windows, macOS and Linux**, in the **Claude desktop app**
 
 The Claude app needs **Git** before it can add the plugin ("Git is required to add marketplaces"), and the plugin
 needs **Node.js 20 or later**. The plugin cannot install them itself (it is not on the computer yet), so run this
-once. It installs only what is missing, and with Claude Code in a terminal it also adds the plugin.
+once. It installs only what is missing, downloads Microsoft's Azure DevOps MCP server (so its first start is never cut
+off), opens the **Claude browser extension** in Edge or Chrome and waits until you added it, and — with Claude Code
+in a terminal — adds or updates the plugin. Run it again any time: it also repairs a broken earlier download.
 
 **Windows** — open **PowerShell** (Start menu → type *PowerShell* → Enter), paste, press Enter, click **Yes** when
 Windows asks:
@@ -268,6 +270,7 @@ are stuck anyway, run **`/ipayout:setup`** — it checks everything and says wha
 | You see | Do this |
 |---|---|
 | "Git is required to add marketplaces" (desktop app, Add marketplace) | Run the one command of step 1, then quit Claude completely and open it again (step 2). |
+| `ENOENT` … `_npx\…\package.json`, or the Azure DevOps server does not start (Node.js is installed) | A first download was cut off. Run `/ipayout:setup` (it moves the broken folder aside and downloads again) or the one command of step 1. |
 | "ipayout is not set up yet" / "not ready on this computer" when a session starts | Type `/ipayout:start` — Claude installs and sets up what is missing (it asks before installing). |
 | "Saved: ipayout uses the organization …" | Type `/reload-plugins`, then *done*. Still no Azure DevOps tools: `/mcp` → **plugin:ipayout:ado** → **Reconnect**. |
 | "The Claude browser extension is not connected" | Type `/chrome` and turn on **Enabled by default**, then type *done*. Not installed yet: step 5. |

@@ -85,7 +85,10 @@ ends the turn; after it the user types the command again and it continues.
 5. **Repository index** — `/ipayout:start` step 6 (`factory` `index_status`; stale → the `/ipayout:index`
    procedure): number of projects and repositories, and how many have no summary.
 6. **Azure DevOps MCP server** — say "Downloading Microsoft's Azure DevOps MCP server (first time: up to a minute)",
-   then `factory` `setup_install`. `ok: false` → show `fix` and the last lines of `output`, stop. Then check that the
+   then `factory` `setup_install` — it waits for a download already running in the background
+   (`status.adoServer.downloading`) and moves a broken copy from a cut-off download aside itself (`repaired`: say so in
+   one line; Node.js is fine then — never tell the user to reinstall it for an `_npx … package.json` error).
+   `ok: false` → show `fix` and the last lines of `output`, stop. Then check that the
    `ado` tools are available in this session (ToolSearch "+plugin_ipayout_ado"); if not → `factory` `guidance`
    `ado-reconnect` (the user reconnects it in `/mcp` and types done → check again). If `status.adoServer.problem` is
    set and recent, show it with its `fix`.

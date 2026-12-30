@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,7 +14,8 @@ const PS1 = readFileSync(join(REPO, "install.ps1"), "utf8");
 const SH = readFileSync(join(REPO, "install.sh"), "utf8");
 const marketplace = JSON.parse(readFileSync(join(REPO, ".claude-plugin", "marketplace.json"), "utf8"));
 const { platformGuide } = await import("../scripts/lib/guidance.mjs");
-const { MIN_NODE_MAJOR } = await import("../scripts/lib/prereqs.mjs");
+const { MIN_NODE_MAJOR, ADO_MCP_PACKAGE, ADO_MCP_VERSION } = await import("../scripts/lib/prereqs.mjs");
+const { EXTENSION_ID } = await import("../scripts/lib/browser-detect.mjs");
 const URL_BASE = "https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/";
 const code = (text, comment) => text.split("\n").filter((l) => !l.trim().startsWith(comment)).join("\n");
 
@@ -26,6 +27,12 @@ test("installers: the same packages, versions and plugin id as the plugin itself
     assert.match(text, new RegExp(`MIN_?NODE\\s*=\\s*${MIN_NODE_MAJOR}\\b`, "i"), `${name}: Node.js ${MIN_NODE_MAJOR}+`);
     assert.doesNotMatch(text, /[^\x09\x0a\x0d\x20-\x7e]/, `${name}: ASCII only (Windows PowerShell 5.1 reads downloaded text as ANSI)`);
   }
+  for (const [name, text] of [["install.ps1", PS1], ["install.sh", SH]]) {
+    assert.ok(text.includes(`${ADO_MCP_PACKAGE}@${ADO_MCP_VERSION}`), `${name}: downloads the server version the plugin pins`);
+    assert.ok(text.includes(EXTENSION_ID), `${name}: the Claude extension the plugin checks for`);
+    assert.match(text, /_npx[\s\S]*package\.json[\s\S]*broken-/, `${name}: moves a cut-off download aside`);
+  }
+  assert.match(PS1, /SHA512[\s\S]*Substring\(0, 16\)/, "install.ps1: npx's folder name (first 16 hex of sha512)");
   const win = platformGuide("win32").install;
   for (const pkg of ["Git.Git", "OpenJS.NodeJS.LTS"]) {
     assert.ok(win.node.includes(pkg) || win.git.includes(pkg), `${pkg} is the plugin's own winget id`);
@@ -64,20 +71,32 @@ test("install.sh: with Git and Node.js present it installs nothing and adds the 
   mkdirSync(bin);
   const log = join(tmp, "calls.log");
   const stub = (name, body) => { writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`); chmodSync(join(bin, name), 0o755); };
-  for (const c of ["uname", "sed", "grep", "awk", "mktemp", "cat"]) {
+  for (const c of ["uname", "sed", "grep", "awk", "mktemp", "cat", "cut", "date", "mv", "ls", "shasum", "sha512sum"]) {
     const real = spawnSync("bash", ["-c", `command -v ${c}`], { encoding: "utf8" }).stdout.trim();
     if (real) symlinkSync(real, join(bin, c));
   }
   stub("git", 'echo "git version 2.47.0"');
   stub("node", 'echo "v22.11.0"');
   stub("claude", `echo "claude $*" >> "${log}"`);
+  stub("npx", `echo "npx $*" >> "${log}"`);
+  // a first download cut off earlier: npx's folder without package.json → moved aside, then downloaded again
+  const broken = join(tmp, ".npm", "_npx", "01eb6fb729fa0523");
+  mkdirSync(join(broken, "node_modules"), { recursive: true });
   stub("brew", `echo "brew $*" >> "${log}"; exit 1`);
   stub("sudo", `echo "sudo $*" >> "${log}"; exit 1`);
-  const r = spawnSync("/bin/bash", [join(REPO, "install.sh")], { encoding: "utf8", env: { PATH: bin, HOME: tmp } });
+  const r = spawnSync("/bin/bash", [join(REPO, "install.sh")], { encoding: "utf8", env: { PATH: bin, HOME: tmp, IPAYOUT_INSTALL_EXTENSION: "off" } });
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /OK {2}Git: git version 2\.47\.0[\s\S]*OK {2}Node\.js: v22\.11\.0/);
   const calls = readFileSync(log, "utf8");
-  assert.match(calls, /claude plugin marketplace list\nclaude plugin marketplace add DavitGadyan\/ipayout-claude-plugin\nclaude plugin install ipayout@ipayout-tools/);
+  assert.match(calls, /npx -y @azure-devops\/mcp@2\.11\.1 --help/, "the server is downloaded before Claude ever starts it");
+  assert.ok(!existsSync(broken) && readdirSync(join(tmp, ".npm", "_npx")).some((d) => d.startsWith("01eb6fb729fa0523.broken-")), "the broken folder was renamed, not deleted");
+  assert.match(calls, /claude plugin list\nclaude plugin marketplace list\nclaude plugin marketplace add DavitGadyan\/ipayout-claude-plugin\nclaude plugin install ipayout@ipayout-tools/);
+  // already installed → updated to the newest version
+  writeFileSync(log, "");
+  stub("claude", `echo "claude $*" >> "${log}"; [ "$2" = list ] && [ "$1" = plugin ] && echo "ipayout@ipayout-tools"; true`);
+  const again = spawnSync("/bin/bash", [join(REPO, "install.sh")], { encoding: "utf8", env: { PATH: bin, HOME: tmp, IPAYOUT_INSTALL_EXTENSION: "off" } });
+  assert.equal(again.status, 0, again.stdout + again.stderr);
+  assert.match(readFileSync(log, "utf8"), /claude plugin marketplace update ipayout-tools\nclaude plugin update ipayout@ipayout-tools/);
   assert.doesNotMatch(calls, /brew|sudo/, "nothing installed when nothing is missing");
   assert.match(r.stdout, /Quit Claude completely[\s\S]*\/ipayout:start/);
 });

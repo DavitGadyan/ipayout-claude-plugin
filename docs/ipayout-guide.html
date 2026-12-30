@@ -262,7 +262,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 
 <header class="top">
   <div class="top-inner">
-    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v6.1.0</span></div>
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v6.2.0</span></div>
     <h1>Install and use guide</h1>
     <p class="lead">Pick an Azure Boards ticket. Claude plans, codes, tests and opens a reviewed <strong>draft pull request</strong>. You approve; a person merges.</p>
     <ul class="facts">
@@ -355,7 +355,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <div class="parts">
         <details class="part" id="step-tools"><summary><span class="step-n">1</span>Git and Node.js<span class="hint">one command, first</span></summary>
           <div class="body">
-            <p>Do this first: the Claude app needs Git to add the plugin (“Git is required to add marketplaces”), and the plugin needs Node.js 20+. The command installs only what is missing; with Claude Code in a terminal it also adds the plugin. Then quit Claude completely and open it again.</p>
+            <p>Do this first: the Claude app needs Git to add the plugin (“Git is required to add marketplaces”), and the plugin needs Node.js 20+. The command installs only what is missing, downloads Microsoft's Azure DevOps server, opens the Claude extension in Edge or Chrome and waits until you added it; with Claude Code in a terminal it also adds or updates the plugin. Then quit Claude completely and open it again.</p>
             <div class="code"><div class="code-head"><span>Windows — PowerShell (click Yes when Windows asks)</span><button class="copy" type="button">Copy</button></div><pre><code>irm https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.ps1 | iex</code></pre></div>
             <div class="code"><div class="code-head"><span>macOS / Linux — Terminal (may ask for your password)</span><button class="copy" type="button">Copy</button></div><pre><code>curl -fsSL https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.sh | bash</code></pre></div>
             <p>By hand instead: Windows <code>winget install --id Git.Git -e; winget install --id OpenJS.NodeJS.LTS -e</code> · macOS <code>brew install git node</code> · Linux your package manager (Node.js 20+; else nodejs.org).</p>
@@ -607,7 +607,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
   </main>
 </div>
 
-<footer>ipayout v6.1.0 · More detail: <code>docs/INSTALL.md</code> · Company setup: <code>plugins/ipayout/reference/COMPANY_SETUP.md</code></footer>
+<footer>ipayout v6.2.0 · More detail: <code>docs/INSTALL.md</code> · Company setup: <code>plugins/ipayout/reference/COMPANY_SETUP.md</code></footer>
 
 <script>
 (function () {

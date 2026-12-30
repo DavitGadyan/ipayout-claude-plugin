@@ -1,7 +1,9 @@
 // What ipayout needs on this computer, checked the same way by the SessionStart hook, the factory (`status`,
 // `setup_install`) and the `ado` launcher, each problem with a plain-language fix. No company values.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { explain, guide, platformGuide } from "./guidance.mjs";
 
@@ -64,8 +66,85 @@ export function readAdoStatus(dataDir) {
   try { return JSON.parse(readFileSync(statusFile(dataDir), "utf8")); } catch { return null; }
 }
 
-/** Download the pinned Azure DevOps MCP package into npx's cache (so the server starts within Claude's time limit). */
-export function installAdoServer({ timeoutMs = 300_000 } = {}) {
+// ---------- npx's copy of Microsoft's server (the first download must never be cut off) ----------
+// npx keeps a package in <npm cache>/_npx/<first 16 hex of sha512("<name>@<version>")>. Claude Code stops waiting for
+// an MCP server after about 30 seconds and ends it: when that happens during the FIRST download, npx leaves that
+// folder without its package.json, and every later start fails with "ENOENT … _npx/<hash>/package.json" (an npm
+// bug). So the launcher (ado-mcp.mjs) downloads in the background (scripts/ado-download.mjs, which Claude Code does
+// not end), and a broken folder is moved aside (renamed, never deleted) before npx runs again.
+
+/** npm's cache folder (npm_config_cache, else npm's default for this system). */
+export function npmCacheDir({ env = process.env, platform = PLATFORM, home = homedir() } = {}) {
+  const set = String(env.npm_config_cache || env.NPM_CONFIG_CACHE || "").trim();
+  if (set) return set;
+  return platform === "win32" ? join(env.LOCALAPPDATA || join(home, "AppData", "Local"), "npm-cache") : join(home, ".npm");
+}
+
+/** npx's folder for the pinned server package. */
+export function adoNpxDir(opts = {}) {
+  const hash = createHash("sha512").update(`${ADO_MCP_PACKAGE}@${ADO_MCP_VERSION}`).digest("hex").slice(0, 16);
+  return join(npmCacheDir(opts), "_npx", hash);
+}
+
+/** "ready" (downloaded completely) | "broken" (a cut-off download: no package.json) | "partial" | "missing". */
+export function adoCacheState(opts = {}, exists = existsSync) {
+  const dir = adoNpxDir(opts);
+  if (exists(join(dir, "node_modules", ...ADO_MCP_PACKAGE.split("/"), "package.json"))) return { dir, state: "ready" };
+  if (!exists(dir)) return { dir, state: "missing" };
+  return { dir, state: exists(join(dir, "package.json")) ? "partial" : "broken" };
+}
+
+/** Move a cut-off download aside so npx downloads it again. Returns the new folder name, or null. */
+export function repairAdoCache(opts = {}) {
+  const { dir, state } = adoCacheState(opts);
+  if (state !== "broken" && state !== "partial") return null;
+  const aside = `${dir}.broken-${new Date().toISOString().slice(0, 19).replace(/[-:T]/g, "")}`;
+  try { renameSync(dir, aside); return aside; } catch { return null; }
+}
+
+// one download at a time (the launcher's background download, setup_install): a lock file with its start time
+const lockFile = (dataDir) => join(dataDir, "ado-download.lock");
+export const LOCK_MAX_MS = 10 * 60_000;
+export function downloadRunning(dataDir) {
+  try { return Date.now() - statSync(lockFile(dataDir)).mtimeMs < LOCK_MAX_MS; } catch { return false; }
+}
+export function takeDownloadLock(dataDir) {
+  if (downloadRunning(dataDir)) return false;
+  try { mkdirSync(dataDir, { recursive: true }); writeFileSync(lockFile(dataDir), String(process.pid)); return true; } catch { return false; }
+}
+export function releaseDownloadLock(dataDir) { try { rmSync(lockFile(dataDir), { force: true }); } catch { /* gone */ } }
+
+/** Wait until a running download ends (or `ms` pass). */
+export async function waitForDownload(dataDir, ms = LOCK_MAX_MS, step = 1000) {
+  const until = Date.now() + ms;
+  while (downloadRunning(dataDir) && Date.now() < until) await new Promise((r) => setTimeout(r, step));
+  return !downloadRunning(dataDir);
+}
+
+/**
+ * Download the pinned Azure DevOps MCP package into npx's cache, so the server starts within Claude's time limit, and
+ * report the exact problem when it cannot. A broken copy (a cut-off download) is moved aside and the download runs
+ * again once. A download already running (the launcher's) is waited for instead of starting a second one.
+ */
+export async function installAdoServer({ timeoutMs = 300_000, dataDir = null } = {}) {
+  if (dataDir && downloadRunning(dataDir)) await waitForDownload(dataDir, timeoutMs);
+  if (adoCacheState().state === "ready") return { ok: true, package: `${ADO_MCP_PACKAGE}@${ADO_MCP_VERSION}`, seconds: 0, cached: true };
+  const repaired = repairAdoCache();
+  const locked = dataDir ? takeDownloadLock(dataDir) : false;
+  try {
+    let r = await downloadAdoServer({ timeoutMs });
+    if (!r.ok && /_npx[\\/][0-9a-f]{16}[\\/]package\.json/i.test(r.output || "")) {
+      const again = repairAdoCache();
+      if (again) r = { ...(await downloadAdoServer({ timeoutMs })), repaired: again };
+    }
+    return repaired ? { ...r, repaired } : r;
+  } finally {
+    if (locked) releaseDownloadLock(dataDir);
+  }
+}
+
+/** One `npx -y <package> --help` run: fills npx's cache. */
+function downloadAdoServer({ timeoutMs = 300_000 } = {}) {
   const npx = npxCommand();
   const started = Date.now();
   return new Promise((done) => {

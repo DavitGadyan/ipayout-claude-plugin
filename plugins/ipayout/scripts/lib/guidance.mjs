@@ -240,6 +240,12 @@ export const CATALOGUE = {
   // ---------------------------------------------------------------- this computer
   "net-certificate": { who: "user", where: "inside", vars: [], say: "Your network inspects secure connections with a company certificate Node.js does not know. Ask IT for the company root certificate (.pem), set the user environment variable NODE_EXTRA_CA_CERTS to its path, and restart Claude.", help: [], retry: "/ipayout:setup" },
   "net-proxy": { who: "user", where: "inside", vars: [], say: "Claude could not download Microsoft's Azure DevOps MCP server (registry.npmjs.org). Check the internet or VPN; behind a company proxy run npm config set proxy http://PROXY:PORT and npm config set https-proxy http://PROXY:PORT.", help: [], retry: "/ipayout:setup" },
+  "npm-cache-broken": { who: "claude", where: "claude", vars: [], say: "An earlier first download of Microsoft's Azure DevOps server was cut off and left a broken npm folder (Node.js is fine). Run factory setup_install: it moves that folder aside (renamed, not deleted) and downloads again. Then factory guidance ado-reconnect.", help: [], retry: "factory setup_install" },
+  "ado-downloading": {
+    who: "user", where: "info", vars: [],
+    say: "Microsoft's Azure DevOps server is downloading in the background (first time only, about a minute). Claude waits for it, then connects it.",
+    help: [], retry: "factory setup_install (it waits for the running download), then factory guidance ado-reconnect",
+  },
   "npm-404": { who: "user", where: "inside", vars: [], say: "npm cannot find Microsoft's Azure DevOps MCP package. If your company uses its own npm registry, ask IT to allow @azure-devops/mcp.", help: [], retry: "/ipayout:setup" },
   "npm-perms": { who: "user", where: "inside", vars: [], say: "npm cannot write to its cache folder. Run npm cache verify; if that fails, ask IT to fix the permissions of the npm cache folder.", help: [], retry: "/ipayout:setup" },
   "node-missing": { who: "user", where: "inside", vars: [], say: `Node.js (with npm/npx) is not available to Claude. Install it: ${platformGuide().install.node}. ${RESTART}`, help: [], retry: "/ipayout:setup" },
@@ -261,6 +267,8 @@ export const ERROR_PATTERNS = [
   [/ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ECONNRESET|ECONNREFUSED|EPROTO|network|proxy/i, "net-proxy"],
   [/E404|ETARGET|No matching version|404 Not Found/i, "npm-404"],
   [/EACCES|EPERM|operation not permitted|permission denied/i, "npm-perms"],
+  // a cut-off first download (ENOENT on npx's own folder) is not a missing Node.js
+  [/_npx[\\/][0-9a-f]{16}[\\/]package\.json/i, "npm-cache-broken"],
   [/ENOENT|not recognized as an internal or external command|command not found|cannot find npx/i, "node-missing"],
 ];
 

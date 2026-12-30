@@ -54,6 +54,38 @@ export function writeSavedOrg(dataDir, org) {
   return v.org;
 }
 
+/**
+ * The company's defaults (organization, ticket board project), shipped as company.json at the root of the marketplace
+ * the plugin was installed from — NOT in the plugin, which stays a neutral blueprint. Claude Code keeps that
+ * marketplace at <plugins>/marketplaces/<name>/ (known_marketplaces.json → installLocation). Used only where the
+ * user's plugin option is empty. A development copy (not installed from a marketplace) has none.
+ */
+export function companyProfilePath(env = process.env, root = PLUGIN_ROOT) {
+  const set = clean(env.IPAYOUT_COMPANY_FILE);
+  if (set) return set === "none" ? null : set;
+  const parts = String(root).split(/[\\/]+/).filter(Boolean);
+  const i = parts.lastIndexOf("cache");
+  if (i < 1 || parts[i - 1] !== "plugins" || parts.length < i + 4) return null;
+  const pluginsDir = resolve(root, "..", "..", "..", "..");
+  const name = parts[i + 1];
+  let dir = join(pluginsDir, "marketplaces", name);
+  try {
+    const known = JSON.parse(readFileSync(join(pluginsDir, "known_marketplaces.json"), "utf8"))?.[name]?.installLocation;
+    if (typeof known === "string" && known) dir = known;
+  } catch { /* the default place */ }
+  return join(dir, "company.json");
+}
+const PROJECT_NAME = /^[^\u0000-\u001f"\\<>/?#%*:|]{1,64}$/; // an Azure DevOps project name
+export function readCompanyProfile(env = process.env, root = PLUGIN_ROOT) {
+  const file = companyProfilePath(env, root);
+  if (!file) return {};
+  try {
+    const c = JSON.parse(readFileSync(file, "utf8"));
+    const project = typeof c.boardProject === "string" && PROJECT_NAME.test(c.boardProject.trim()) ? c.boardProject.trim() : null;
+    return { organization: normalizeOrg(c.organization).org, boardProject: project, file };
+  } catch { return {}; }
+}
+
 export function loadSettings(env = process.env) {
   const config = loadConfig();
   const opt = (name) => clean(env[`IPAYOUT_${name}`]) || clean(env[`CLAUDE_PLUGIN_OPTION_${name}`]);
@@ -61,18 +93,26 @@ export function loadSettings(env = process.env) {
   // the plugin option first; EVAL_IPAYOUT_ADO_ORG: `claude plugin eval` runs pass settings only as EVAL_* variables
   // (evals/README.md); last the organization the user named to Claude (org_set) while the option was empty
   // (an option that is not an organization name gives way to it too: the user named the right one to Claude)
+  // then the company's default (company.json of the marketplace)
+  const company = readCompanyProfile(env);
   const fromOption = normalizeOrg(opt("ADO_ORG") || clean(env.EVAL_IPAYOUT_ADO_ORG));
   const saved = fromOption.org ? null : readSavedOrg(dataDir);
+  const ignored = fromOption.problem ? { ignored: fromOption.raw } : {};
   const orgOption = fromOption.org ? { ...fromOption, source: "option" }
-    : saved ? { ...normalizeOrg(saved), source: "saved", ...(fromOption.problem ? { ignored: fromOption.raw } : {}) }
-      : { ...fromOption, source: null };
+    : saved ? { ...normalizeOrg(saved), source: "saved", ...ignored }
+      : company.organization ? { ...normalizeOrg(company.organization), source: "company", ...ignored }
+        : { ...fromOption, source: null };
   return {
     config,
     org: orgOption.org,
     orgOption,
     // the project that holds the tickets (its board), and the columns Claude moves a ticket to — plugin options;
     // empty = the user picks the project in /ipayout:start and the board decides (asked once when not obvious)
-    board: { project: opt("BOARD_PROJECT") || null, workColumn: opt("BOARD_WORK_COLUMN") || null, prColumn: opt("BOARD_PR_COLUMN") || null },
+    board: {
+      project: opt("BOARD_PROJECT") || company.boardProject || null,
+      projectSource: opt("BOARD_PROJECT") ? "plugin option" : company.boardProject ? "company default (company.json of the marketplace)" : null,
+      workColumn: opt("BOARD_WORK_COLUMN") || null, prColumn: opt("BOARD_PR_COLUMN") || null,
+    },
     // the work mode (ask | deduce, auto approvals) is read at each use from lib/mode.mjs: /ipayout:mode can change it
     workspaceRoot: workspaceRoot(env, config, orgOption.org || "default"),
     dataDir,

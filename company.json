@@ -1,0 +1,5 @@
+{
+  "$comment": "i-payout's defaults for the ipayout plugin. Claude Code keeps this marketplace on each computer, and the plugin uses these values only where the user's own plugin option is empty. The plugin itself contains no company values.",
+  "organization": "i-payout",
+  "boardProject": "IPSDevelopmentBoard"
+}

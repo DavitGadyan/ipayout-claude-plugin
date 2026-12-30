@@ -315,7 +315,8 @@ Guidance codes cover the browser, the Microsoft sign-in, the organization option
 | Message contains | Tell the user |
 |---|---|
 | `Connection closed`, factory tools missing | Node.js missing or Claude started before it was installed → `/ipayout:setup` step 1 now (Claude checks and installs), then `factory` `guidance` `restart-claude`. |
-| ado tools missing | `factory` `guidance` `ado-reconnect` (after a new organization: `org-saved` — `/reload-plugins`). |
+| ado tools missing | `factory` `guidance` `ado-reconnect` (after a new organization: `org-saved` — `/reload-plugins`). `status.adoServer.state` `downloading` → `factory` `setup_install` (waits for it) first. |
+| `ENOENT` … `_npx/<16 hex>/package.json` | A cut-off first download, not a missing Node.js → `factory` `setup_install` (moves the broken folder aside, downloads again), then `ado-reconnect`. |
 | `Filename too long`, `could not create the local workspace` | Windows path limit: the workspace folder is too deep → tell the plugin owner (config `workspace_root`). |
 | A plugin file is locked, missing or quarantined (antivirus) | `factory` `guidance` `plugin-damaged`; if it persists, IT allows the `.claude/plugins` folder. Never copy the file back by hand. |
 | `refusing path`, "was NOT written to the workspace" | A file from the repository was not imported → stop the run and send the message to the plugin owner. |

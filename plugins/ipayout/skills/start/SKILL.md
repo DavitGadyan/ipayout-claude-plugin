@@ -37,8 +37,10 @@ skip 7–8, then say "Ready — continuing <the command>" and continue that comm
    `mcp__claude-in-chrome__javascript_tool` in that tab → show "Signed in as <name> <email> (in your browser)".
    Then `browser_read {what: "projects"}` the same way (the plugin records them in the repository index).
    **Board project** — the project whose board holds the tickets:
-   - `status.board.project` names one (plugin option "Ticket board project") → use it, no question; not among the
-     returned projects → `factory` `guidance` `project-not-visible` {project, account: the email shown}.
+   - `status.board.project` names one (the plugin option "Ticket board project", or the company default —
+     `status.board.projectSource`) → use it, no question, and say "Tickets from <project> (<source>); the code can be in
+     any project"; not among the returned projects → `factory` `guidance` `project-not-visible` {project, account: the
+     email shown}.
    - Otherwise the projects returned are exactly the ones this account may see. One → confirm it; several →
      AskUserQuestion (up to 4, most recently updated first; "Other" lets them type a name from the list). Never offer
      a project that was not returned. The code may live in any project (step 6).

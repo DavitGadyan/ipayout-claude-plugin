@@ -15,7 +15,7 @@ import { findProject, indexStatus, indexTable, knownRepos, readIndex, readSummar
 import { RunError, RunStore, STATES, TERMINAL } from "./lib/runs.mjs";
 import { validateContext } from "./lib/session.mjs";
 import { FILL, ticketUpdatedDuring } from "./lib/evidence.mjs";
-import { ADO_MCP_PACKAGE, ADO_MCP_VERSION, checkPrereqs, installAdoServer, readAdoStatus } from "./lib/prereqs.mjs";
+import { ADO_MCP_PACKAGE, ADO_MCP_VERSION, adoCacheState, checkPrereqs, downloadRunning, installAdoServer, readAdoStatus } from "./lib/prereqs.mjs";
 import { buildDraftFields, isApprovalId, newApprovalId, triageUpdateCall, validateTriageChanges } from "./lib/approvals.mjs";
 import { isRecordOf, ledgerEntry, readLedgerDir, renderLedger, writeLedger } from "./lib/ledger.mjs";
 import { inAllowedFolders, isInside } from "./lib/paths.mjs";
@@ -152,7 +152,7 @@ const TOOLS = {
         ready: checks.every((c) => c.ok),
         prerequisites: checks,
         ...(settings.org ? {} : { organizationCandidates: findOrgCandidates({ dirs: [process.env.CLAUDE_PROJECT_DIR, process.cwd(), settings.workspaceRoot], dataDir: settings.dataDir }) }),
-        adoServer: readAdoStatus(settings.dataDir) || { state: "unknown", note: "the ado server has not reported yet in this or an earlier session" },
+        adoServer: { ...(readAdoStatus(settings.dataDir) || { state: "unknown", note: "the ado server has not reported yet in this or an earlier session" }), download: adoCacheState().state, ...(downloadRunning(settings.dataDir) ? { downloading: true } : {}) },
         browser: {
           purpose: "Projects, repositories, the board and its tickets are read in the user's own signed-in browser (Chrome, Edge or another Chromium browser) with the Claude browser extension — no second sign-in. Ticket work (claim, branch, commits, PR) still uses the ado MCP with its Microsoft sign-in.",
           connected: "Claude checks it: tools named mcp__claude-in-chrome__* (or enable__mcp__claude-in-chrome) are available; none → factory guidance browser-not-connected",
@@ -164,10 +164,10 @@ const TOOLS = {
         },
         platform: process.platform,
         organization: settings.org || (settings.orgOption?.problem ? `"${settings.orgOption.raw}" is not an organization name — Claude asks the user (guidance org-invalid)` : "not set — Claude asks the user (guidance org-missing)"),
-        organizationSource: settings.orgOption?.source === "saved" ? "named by the user to Claude (org_set)" : settings.orgOption?.source === "option" ? "plugin option" : null,
+        organizationSource: { saved: "named by the user to Claude (org_set)", option: "plugin option", company: "company default (company.json of the marketplace)" }[settings.orgOption?.source] || null,
         workMode: `${wm().describe} (${wm().source}; change with /ipayout:mode)`,
         session: session || "none — run /ipayout:start",
-        board: { project: settings.board?.project || "chosen in /ipayout:start", workColumn: settings.board?.workColumn || "the board's first in-progress column", prColumn: settings.board?.prColumn || "a column named PR, else asked once" },
+        board: { project: settings.board?.project || "chosen in /ipayout:start", ...(settings.board?.projectSource ? { projectSource: settings.board.projectSource } : {}), workColumn: settings.board?.workColumn || "the board's first in-progress column", prColumn: settings.board?.prColumn || "a column named PR, else asked once" },
         repositoryIndex: settings.org ? indexStatus(settings.dataDir, settings.org, policy.index?.max_age_days || 7) : "no organization set",
         policy: publicSettings(settings).policy,
         workspaceRoot: settings.workspaceRoot,
@@ -178,10 +178,10 @@ const TOOLS = {
   },
 
   setup_install: {
-    description: `Download (once per computer) Microsoft's Azure DevOps MCP server package ${ADO_MCP_PACKAGE}@${ADO_MCP_VERSION} that the ado server runs, so it starts within Claude's time limit, and report the exact problem when it cannot (no internet, company proxy or certificate, blocked registry). Takes up to a few minutes the first time. Used by /ipayout:setup.`,
+    description: `Download (once per computer) Microsoft's Azure DevOps MCP server package ${ADO_MCP_PACKAGE}@${ADO_MCP_VERSION} that the ado server runs, so it starts within Claude's time limit, and report the exact problem when it cannot (no internet, company proxy or certificate, blocked registry). Repairs a broken copy left by a cut-off download (moved aside, not deleted) and waits for a download already running in the background. Takes up to a few minutes the first time. Used by /ipayout:setup.`,
     schema: {},
     async run() {
-      const r = await installAdoServer();
+      const r = await installAdoServer({ dataDir: settings.dataDir });
       return r.ok
         ? { ...r, next: "Downloaded. If the ado tools were missing or failed earlier in this session, reconnect the ado server (type /mcp → plugin:ipayout:ado → Reconnect) or quit and reopen Claude; then run /ipayout:start." }
         : r;

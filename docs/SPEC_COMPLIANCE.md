@@ -1,4 +1,4 @@
-# Specification compliance — ipayout 6.1.0
+# Specification compliance — ipayout 6.2.0
 
 Sources: the signed **Phase 1 proposal** (`i-payout_phase1_proposal.pdf`, 9 Dec 2026), the **AI Software Factory
 specification** (`ai_software_factory_specification.md`) and `SPECIFICATION.md`. Checked item by item against the
@@ -79,6 +79,9 @@ code of this repository. **Done** = implemented and covered by tests · **Adapte
 | Guided usage — every slip ends with one action | Done (6.0.0) | `lib/guidance.mjs` (catalogue: browser, Microsoft sign-in, organization, network), shown to the user by the hooks (`audit.mjs`, `session-start.mjs`, `prompt.mjs`); `factory guidance`; tests `tests/guidance.test.mjs`; evals `evals/` |
 | Claude Code plugin best practices | Done (6.0.0) | `claude plugin validate --strict` in CI; frontmatter/manifest tests; guard fails closed for the plugin's tools (`onFailure`, `guard-boot.mjs`); ADO allow-list per tool and action (`lib/ado-tools.mjs`); MCP protocol negotiation and read-only annotations (`factory-mcp.mjs`); no model IDs (test) |
 | Claude sets up what is missing (Node.js, Git, organization, browser extension) instead of sending the user to settings | Done (6.1.0) | `ado_org` not required (Claude Code does not start a server whose required option is empty — the tools vanished); `lib/org-detect.mjs` (git remotes, Azure CLI, earlier use), `org_set` (confirmed in Claude Code's prompt; `claude plugin configure` when available, else `~/.ipayout/org.json`), `lib/browser-detect.mjs` (browsers, extension per profile), `open_page`, guidance `org-saved` / `ado-reconnect` / `browser-extension-missing` / `browser-none`, CONVENTIONS **Fix it, don't send the user away**, `skills/setup` called-by-a-command mode; tests `tests/setup.test.mjs` |
+| Tickets from one board project (`IPSDevelopmentBoard`), code in repositories of other projects — no question to users | Done (6.2.0) | `company.json` at the marketplace root (organization, boardProject; the plugin stays neutral), `lib/settings.mjs readCompanyProfile` (the user's option wins), `status.board.projectSource`; tests `tests/download.test.mjs` |
+| The first download of Microsoft's server is never cut off; a broken copy repairs itself | Done (6.2.0) | `ado-mcp.mjs` (background download via `ado-download.mjs`, waits ≤ 15 s), `lib/prereqs.mjs` (npx folder = sha512 of name@version, `repairAdoCache` renames, download lock), `setup_install` (waits, repairs, retries), guidance `npm-cache-broken` (no more "install Node.js"), installers pre-download it; tests `tests/download.test.mjs`, `tests/installer.test.mjs` |
+| The installer also installs the Claude extension | Done (6.2.0) | `install.ps1` / `install.sh`: detects browsers and the extension per profile, opens the store page in the chosen browser, waits until it is added; admins: force-install policy (`reference/COMPANY_SETUP.md` §3.5) |
 | Marketplace hosted in Azure Repos | Adapted | GitHub; a company can fork it into Azure Repos |
 
 ## Known limits (documented, not defects)

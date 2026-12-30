@@ -57,8 +57,10 @@ Works in the Claude desktop app (Windows, macOS), Claude Code in a terminal and 
    `irm https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.ps1 | iex` ·
    macOS / Linux Terminal:
    `curl -fsSL https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.sh | bash`.
-   It installs only what is missing (and adds the plugin when the `claude` command exists). Then **restart Claude
-   completely**.
+   It installs only what is missing, downloads Microsoft's Azure DevOps server, opens the Claude browser extension in
+   Edge or Chrome, and adds or updates the plugin when the `claude` command exists. Then **restart Claude
+   completely**. i-payout's organization and ticket board project (`IPSDevelopmentBoard`) come from `company.json` —
+   nobody types them.
 2. Desktop app: **Code** tab → **+** → **Plugins** → **Add marketplace** → **`DavitGadyan/ipayout-claude-plugin`**
    → install **ipayout**. Terminal/VS Code: `/plugin marketplace add DavitGadyan/ipayout-claude-plugin`, then
    `/plugin install ipayout@ipayout-tools`. Enter your **Azure DevOps organization** (the part after

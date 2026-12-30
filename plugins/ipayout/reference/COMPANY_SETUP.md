@@ -59,7 +59,19 @@ consent once when the first user signs in (the sign-in page asks for it).
      "enabledPlugins": { "ipayout@ipayout-tools": true }
    }
    ```
-   Each user is still asked for the organization once.
+   Each user is still asked for the organization once — unless the marketplace has company defaults (4).
+4. **Company defaults, no question for anyone** — put a `company.json` at the root of the marketplace repository
+   (your fork, or the one your users add). Claude Code keeps the marketplace on each computer, and the plugin uses
+   these values wherever a user's own plugin option is empty (the plugin itself stays free of company values):
+   ```json
+   { "organization": "<your organization>", "boardProject": "<the project whose board holds the tickets>" }
+   ```
+   Users then never type the organization, and `/ipayout:start` takes tickets from that project while the code stays
+   in any project. A user's own option still wins.
+5. **The Claude extension for everyone (zero clicks)** — with Intune or Group Policy, force-install it in Edge and
+   Chrome: policy `ExtensionInstallForcelist` = `fcoeoabgfenejglbffodgkkbkcdhcgfn;https://clients2.google.com/service/update2/crx`
+   (Edge: `Software\Policies\Microsoft\Edge`, Chrome: `Software\Policies\Google\Chrome`). Otherwise the one-command
+   installer opens its page in each user's browser.
 
 ## 4. Per code repository (by the team, normal PR)
 `.ipayout.json` on the default branch (optional — a repository without it works):
