@@ -13,12 +13,15 @@ then continue this procedure where you were.
 skip 7–8, then say "Ready — continuing <the command>" and continue that command with its arguments (e.g.
 `/ipayout:ticket 123` goes on with #123, not with the ticket picker).
 
-1. **Prerequisites** — `factory` `status`.
-   - `prerequisites` item with `ok: false` and a `code` (organization missing or invalid) → `factory` `guidance`
-     with that code; stop (the user fixes the setting). Node.js missing or older than 20 → `/ipayout:setup`.
-   - Git or npx missing: show its `fix` in one line and **continue** — it matters later for tickets.
-   - No `factory` tools at all → Node.js is missing or Claude was not restarted: run `/ipayout:setup` step 1.
-     `status` without a `prerequisites` list → `factory` `guidance` `version-mismatch` if available, else tell the user
+1. **Prerequisites — fix them here, never send the user away** (CONVENTIONS **Fix it, don't send the user away**).
+   `factory` `status`.
+   - No `factory` tools at all (or "Connection closed") → Node.js is missing or too old, or Claude was not restarted
+     after installing it: do `/ipayout:setup` step 1 now (check, install after one question, restart).
+   - `prerequisites` item with a `code` (organization missing, invalid) → `factory` `guidance` with that code and follow
+     it: offer `status.organizationCandidates` or let the user type it → `factory` `org_set` → its `next` (the user
+     types `/reload-plugins`, then done) → continue with step 2. Never pick the organization yourself.
+   - Git or npx missing: offer to install it (`/ipayout:setup` step 1) and **continue** — it matters later for tickets.
+   - `status` without a `prerequisites` list → `factory` `guidance` `version-mismatch` if available, else tell the user
      to restart Claude completely.
 2. **Browser** — the way ipayout reads Azure DevOps: the user's own browser, where they are already signed in.
    - Tools named `mcp__claude-in-chrome__*` available (load them with ToolSearch if deferred; only
@@ -26,9 +29,10 @@ skip 7–8, then say "Ready — continuing <the command>" and continue that comm
      `navigate` it to `status.browser.azureDevOps`. Say: "Reading Azure DevOps in your browser (you are already
      signed in there)". Use that tab for every `browser_read` script.
    - Not available → `status.browser.environment.supported` is `false` → `factory` `guidance` with its `code` and
-     use the **Microsoft sign-in path** below. Otherwise → `factory` `guidance` `browser-not-connected` (the user
-     connects it with `/chrome` and types done → check again). The user says to go on without it → the Microsoft
-     sign-in path.
+     use the **Microsoft sign-in path** below. Otherwise follow `status.browser.next` as in `/ipayout:setup` step 3:
+     the extension is installed → `factory` `guidance` `browser-not-connected` (the user connects it with `/chrome`
+     and types done → check again); not installed → Claude opens its install page (`factory` `open_page`); no browser
+     → `browser-none`. The user says to go on without it → the Microsoft sign-in path.
 3. **Who and which projects** — `factory` `browser_read {what: "me"}` → run its `script` unchanged with
    `mcp__claude-in-chrome__javascript_tool` in that tab → show "Signed in as <name> <email> (in your browser)".
    Then `browser_read {what: "projects"}` the same way (the plugin records them in the repository index).

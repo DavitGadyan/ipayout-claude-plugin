@@ -44,12 +44,15 @@ test("catalogue: every code renders; one plain action; the right kind of next st
     assert.doesNotMatch(g.text, /\{\w+\}/, `${code}: unfilled placeholder`);
     assert.ok(["user", "claude"].includes(e.who), code);
     if (e.who === "user") {
-      assert.ok(["outside", "inside", "info"].includes(e.where), `${code}: where`);
+      assert.ok(["outside", "inside", "info", "answer"].includes(e.where), `${code}: where`);
       if (code !== "node-missing") assert.ok(g.text.length <= 320, `${code}: keep it short (${g.text.length})`);
       assert.ok(e.retry, `${code}: what Claude does next`);
       if (e.where === "outside") {
         assert.ok(g.ask?.options?.length >= 2 && g.ask.options.length <= 4, `${code}: outside → a question with 2–4 options`);
         assert.ok(g.ask.options[0].label === "Done" || e.ask.options[0] === "done", `${code}: "Done" first`);
+      } else if (e.where === "answer") {
+        assert.ok(g.ask?.question && g.ask.options.length === 0, `${code}: answer → a question; the options are what Claude found`);
+        assert.match(g.claude, /organizationCandidates[\s\S]*Never pick[\s\S]*org_set/, `${code}: offer what was found, the user decides, saved by org_set`);
       } else assert.equal(g.ask, null, `${code}: inside/info → no question (a dialog would block /chrome, /mcp …)`);
       assert.match(g.claude, /Do not rephrase/);
     } else {

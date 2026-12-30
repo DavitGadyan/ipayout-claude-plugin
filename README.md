@@ -58,14 +58,16 @@ Works in the Claude desktop app (Windows, macOS), Claude Code in a terminal and 
 2. Desktop app: **Code** tab → **+** → **Plugins** → **Add marketplace** → **`DavitGadyan/ipayout-claude-plugin`**
    → install **ipayout**. Terminal/VS Code: `/plugin marketplace add DavitGadyan/ipayout-claude-plugin`, then
    `/plugin install ipayout@ipayout-tools`. Enter your **Azure DevOps organization** (the part after
-   `dev.azure.com/`) — and, if your admin gives them, **Ticket board project**, **PR column** and **Work column** —
-   then restart Claude.
+   `dev.azure.com/`; not sure → leave it empty, `/ipayout:start` finds or asks it) — and, if your admin gives them,
+   **Ticket board project**, **PR column** and **Work column** — then restart Claude.
 3. Install the **Claude browser extension** in **Chrome or Edge**
    ([Chrome Web Store](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn) — in Edge
    allow extensions from other stores), sign in to it with the same Claude account, then **`/chrome`** → **Enabled by
    default**. Required: ipayout reads Azure DevOps in your signed-in browser.
 4. **`/ipayout:setup`** — checks and fixes everything (Node.js, Git, Microsoft's Azure DevOps MCP server, the
    organization, the browser extension, your Microsoft sign-in) and ends with **Ready** or the one thing to do next.
+   Skipped a step? Any ipayout command sets up what is missing first: Claude installs after one question, saves the
+   organization you name, and opens the extension's install page in your browser.
 5. Every session: **`/ipayout:start`** → Claude reads your projects in your browser (no sign-in) → pick the ticket
    board project (skipped when the option is set) → **`/ipayout:board`**, then **`/ipayout:ticket`** (or just say *"implement the next
    ticket"*). The first `/ipayout:start` also builds the repository index (refreshed when older than 7 days). When

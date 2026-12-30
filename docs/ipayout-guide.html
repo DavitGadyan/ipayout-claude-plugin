@@ -262,7 +262,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 
 <header class="top">
   <div class="top-inner">
-    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v6.0.0</span></div>
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v6.1.0</span></div>
     <h1>Install and use guide</h1>
     <p class="lead">Pick an Azure Boards ticket. Claude plans, codes, tests and opens a reviewed <strong>draft pull request</strong>. You approve; a person merges.</p>
     <ul class="facts">
@@ -530,17 +530,18 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
     <!-- 9 -->
     <section id="trouble">
       <h2><span class="num">09</span>Troubleshooting</h2>
-      <p class="sub">First run <code>/ipayout:setup</code> — it finds most problems. Or search:</p>
+      <p class="sub">Run <code>/ipayout:start</code> (or <code>/ipayout:setup</code>) — Claude sets up what is missing and asks you only what it cannot find. Or search:</p>
       <input id="trouble-filter" class="filter" type="search" placeholder="e.g. sign-in, proxy, board" autocomplete="off" aria-label="Search problems">
       <div class="parts" id="trouble-list">
-        <details class="part"><summary>ipayout tools missing, “Connection closed”</summary><div class="body"><p>Install Node.js, then quit and reopen Claude.</p></div></details>
-        <details class="part"><summary>Browser extension not connected</summary><div class="body"><p>Type <code>/chrome</code>, turn on <strong>Enabled by default</strong>, then type <em>done</em>. Not installed yet: Install step 4.</p></div></details>
+        <details class="part"><summary>ipayout tools missing, “Connection closed”</summary><div class="body"><p>Run <code>/ipayout:start</code>: Claude checks Node.js and installs it after one question; then quit and reopen Claude. Before 6.1 the tools also vanished while the organization was empty: update the plugin.</p></div></details>
+        <details class="part"><summary>“Saved: ipayout uses the organization …”</summary><div class="body"><p>Type <code>/reload-plugins</code>, then <em>done</em>. Still no Azure DevOps tools: <code>/mcp</code> → <strong>plugin:ipayout:ado</strong> → <strong>Reconnect</strong>.</p></div></details>
+        <details class="part"><summary>Browser extension not connected</summary><div class="body"><p>Type <code>/chrome</code>, turn on <strong>Enabled by default</strong>, then type <em>done</em>. Not installed yet: type <em>install</em> — Claude opens its page in your browser.</p></div></details>
         <details class="part"><summary>Browser tab shows the Microsoft sign-in page</summary><div class="body"><p>Sign in there with your work account (the tab is in Claude's tab group), then click <strong>Done</strong>.</p></div></details>
         <details class="part"><summary>Browser signed in with the wrong or a personal account</summary><div class="body"><p>In the Azure DevOps tab: your picture (top right) → <strong>Sign out</strong>, sign in with your work account, then <strong>Done</strong>. Several directories: picture → <strong>Switch directory</strong>.</p></div></details>
         <details class="part"><summary>Browser closed, or dev.azure.com not allowed</summary><div class="body"><p>Open Edge or Chrome with the Claude icon; allow dev.azure.com when the extension asks; then <strong>Done</strong>.</p></div></details>
         <details class="part"><summary>Microsoft sign-in stuck, or a different account than the browser</summary><div class="body"><p>Press Esc, type <code>/mcp</code> → <strong>plugin:ipayout:ado</strong> → <strong>Reconnect</strong>, sign in with the same work account as in the browser, run the command again.</p></div></details>
         <details class="part"><summary>No sign-in window</summary><div class="body"><p>Check the taskbar or Dock. Nothing → press Esc; ipayout shows how to get it back.</p></div></details>
-        <details class="part"><summary>“Failed to fetch tenant”, wrong organization</summary><div class="body"><p>Fix the organization setting: the part after <code>dev.azure.com/</code>.</p></div></details>
+        <details class="part"><summary>“Failed to fetch tenant”, wrong organization</summary><div class="body"><p>Claude asks for the right organization (the part after <code>dev.azure.com/</code>) and saves it.</p></div></details>
         <details class="part"><summary>Sign-in needs admin approval (AADSTS65001)</summary><div class="body"><p>Ask your Microsoft Entra admin to approve once.</p></div></details>
         <details class="part"><summary>Personal account (AADSTS50020)</summary><div class="body"><p>Sign in with your work account.</p></div></details>
         <details class="part"><summary>Ticket disappeared from the board</summary><div class="body"><p>Run <code>/ipayout:board-setup</code>.</p></div></details>
@@ -609,7 +610,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
   </main>
 </div>
 
-<footer>ipayout v6.0.0 · More detail: <code>docs/INSTALL.md</code> · Company setup: <code>plugins/ipayout/reference/COMPANY_SETUP.md</code></footer>
+<footer>ipayout v6.1.0 · More detail: <code>docs/INSTALL.md</code> · Company setup: <code>plugins/ipayout/reference/COMPANY_SETUP.md</code></footer>
 
 <script>
 (function () {

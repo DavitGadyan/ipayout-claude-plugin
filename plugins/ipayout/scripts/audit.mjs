@@ -280,8 +280,10 @@ export function handlePostToolUse(data, settings = loadSettings()) {
   if (tool === `${FACTORY}browser_read` && !failedResponse(data.tool_response)) {
     try { updateBrowserState(settings.dataDir, sid, () => ({ readAt: new Date().toISOString() })); } catch { /* context only */ }
   }
-  if (tool === `${FACTORY}guidance` && !failedResponse(data.tool_response)) { // a skill found the situation: the user sees the same text
-    const g = responseObjects(data.tool_response).find((o) => o?.code && typeof o.text === "string");
+  // a skill found the situation (guidance), or a setup step returns the next one (org_set, open_page): the user sees
+  // the same text Claude gets
+  if ([`${FACTORY}guidance`, `${FACTORY}org_set`, `${FACTORY}open_page`].includes(tool) && !failedResponse(data.tool_response)) {
+    const g = responseObjects(data.tool_response).map((o) => (o?.guidance && typeof o.guidance === "object" ? o.guidance : o)).find((o) => o?.code && typeof o.text === "string");
     if (g && g.who === "user") out.guidance.push({ ...g, claude: null });
   }
   if (tool.startsWith(ADO)) { // the call came back (a success proves the sign-in works)

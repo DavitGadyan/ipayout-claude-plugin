@@ -9,6 +9,8 @@
 //         "inside"  → the user acts IN Claude Code (/chrome, /mcp, Configure, restart): a question dialog would block
 //                     that, so Claude ends its turn and continues when the user says "done"
 //         "info"    → nothing to do now (a fact and what Claude does instead); Claude continues
+//         "answer"  → the user tells Claude a value (e.g. the organization): Claude offers what it found on this
+//                     computer as options (the user can type another) and saves the answer with a factory tool
 //   ask   { question, options: [OPTIONS keys] } (outside only)
 //   retry what Claude does after "Done" (or "done" typed)
 //   escalate { after: n, to: code } — the nth time the same code comes back, show `to` instead
@@ -53,6 +55,8 @@ const RESTART = platformGuide().restart;
 const CONFIGURE = "Plugins → ipayout → Configure (terminal: /plugin → ipayout → Configure)";
 
 const outside = (question, options = ["done", "help", "use-ado"]) => ({ question, options });
+const ORG_SET = "factory org_set {org: the name the user picked or typed (a pasted address is fine)}; then follow its next";
+const ADO_CHECK = "check that tools named mcp__plugin_ipayout_ado__* are available (ToolSearch \"+plugin_ipayout_ado\"); none → factory guidance ado-reconnect; otherwise continue where you were";
 const RETRY_READ = "run the same factory browser_read script again, unchanged, in the Azure DevOps tab";
 
 export const CATALOGUE = {
@@ -114,8 +118,21 @@ export const CATALOGUE = {
   // ---------------------------------------------------------------- the browser (user acts in Claude Code)
   "browser-not-connected": {
     who: "user", where: "inside", vars: [],
-    say: "The Claude browser extension is not connected to Claude Code, and ipayout reads Azure DevOps through it. Type /chrome, choose your browser and turn on Enabled by default, then type done (not installed yet? run /ipayout:setup).",
-    help: [], retry: "check for mcp__claude-in-chrome__* tools again and continue the same step",
+    say: "The Claude browser extension is not connected to Claude Code, and ipayout reads Azure DevOps through it. Type /chrome, choose your browser and turn on Enabled by default, then type done (not installed yet? type install).",
+    help: [], retry: "check for mcp__claude-in-chrome__* tools again and continue the same step; the user typed install → the browser step of /ipayout:setup (factory status browser.detected, then factory open_page extension)",
+  },
+  "browser-extension-missing": {
+    who: "user", where: "outside", vars: ["browser"],
+    say: "The Claude extension is not in {browser} yet. Claude opened its page there: click Add to Chrome (in Edge: Allow extensions from other stores, then Get), sign in to the extension with your Claude account, then click Done.",
+    help: ["Edge: on the Chrome Web Store page click Allow extensions from other stores → Allow → Get → Add extension.", "Chrome: Add to Chrome → Add extension.", "Pin it: puzzle icon in the toolbar → pin Claude. Click it and sign in with the same Claude account as here.", "The page did not open? Open {browser} and go to https://chromewebstore.google.com, search for Claude (by Anthropic)."],
+    ask: outside("Extension added and signed in?"), retry: "check for mcp__claude-in-chrome__* tools (ToolSearch); none → factory guidance browser-not-connected",
+    escalate: { after: 2, to: "browser-still-failing" },
+  },
+  "browser-none": {
+    who: "user", where: "outside", vars: [],
+    say: "Claude found no Chrome or Edge for your user on this computer. Install Microsoft Edge or Google Chrome (or open it once if it is installed), then click Done.",
+    help: ["Microsoft Edge: https://www.microsoft.com/edge", "Google Chrome: https://www.google.com/chrome", "A company computer? Your IT team can install it for you."],
+    ask: outside("Is Edge or Chrome installed now?"), retry: "factory status → browser.detected again, then the extension step of /ipayout:setup",
   },
   "browser-reconnect": {
     who: "user", where: "inside", vars: [],
@@ -162,20 +179,35 @@ export const CATALOGUE = {
     retry: "ask the board project again (/ipayout:start step 3)",
   },
   "org-not-found": {
-    who: "user", where: "inside", vars: ["org"],
-    say: "Azure DevOps has no organization \"{org}\" for this account. Fix the setting in " + CONFIGURE + " (just the name after dev.azure.com/), then start a new session.",
-    help: [], retry: "start again with /ipayout:start",
+    who: "user", where: "answer", vars: ["org"],
+    say: "Azure DevOps has no organization \"{org}\" for this account. Pick or type the right one (the name after dev.azure.com/); Claude saves it for you.",
+    ask: { question: "Which Azure DevOps organization does your company use?", options: [] }, retry: ORG_SET,
   },
   // ---------------------------------------------------------------- settings
   "org-missing": {
-    who: "user", where: "inside", vars: [],
-    say: "Enter your Azure DevOps organization in " + CONFIGURE + " — the part after dev.azure.com/. Then start a new session.",
-    help: [], retry: "start again with /ipayout:start",
+    who: "user", where: "answer", vars: [],
+    say: "ipayout needs your company's Azure DevOps organization: the name after dev.azure.com/ in the address bar when Azure DevOps is open. Pick or type it; Claude saves it for you.",
+    ask: { question: "Which Azure DevOps organization does your company use?", options: [] }, retry: ORG_SET,
   },
   "org-invalid": {
-    who: "user", where: "inside", vars: ["value"],
-    say: "The organization setting \"{value}\" is not an organization name. Enter just the name after dev.azure.com/ in " + CONFIGURE + ", then start a new session.",
-    help: [], retry: "start again with /ipayout:start",
+    who: "user", where: "answer", vars: ["value"],
+    say: "The organization setting \"{value}\" is not an organization name. Pick or type the right one (the name after dev.azure.com/); Claude saves it for you.",
+    ask: { question: "Which Azure DevOps organization does your company use?", options: [] }, retry: ORG_SET,
+  },
+  "org-saved": {
+    who: "user", where: "inside", vars: ["org"],
+    say: "Saved: ipayout uses the organization {org}. Type /reload-plugins so the Azure DevOps connection uses it too, then type done.",
+    help: [], retry: ADO_CHECK,
+  },
+  "org-configure": {
+    who: "user", where: "inside", vars: ["org"],
+    say: "Claude could not change the plugin setting itself here. Open " + CONFIGURE + ", set Azure DevOps organization to {org}, then type /reload-plugins and done.",
+    help: [], retry: ADO_CHECK,
+  },
+  "ado-reconnect": {
+    who: "user", where: "inside", vars: [],
+    say: "Connect the Azure DevOps server once: type /mcp, choose plugin:ipayout:ado, then Reconnect. Then type done.",
+    help: [], retry: ADO_CHECK, escalate: { after: 1, to: "restart-claude" },
   },
   "org-corrected": {
     who: "user", where: "info", vars: ["value", "corrected"],
@@ -198,7 +230,7 @@ export const CATALOGUE = {
     say: "You read Azure DevOps in the browser as {browserAccount}, but the Microsoft sign-in for changes is {adoAccount}. Type /mcp → plugin:ipayout:ado → Reconnect and sign in as {browserAccount}, then type done.",
     help: [], retry: "factory status, then the same step",
   },
-  "ado-org-unknown": { who: "user", where: "inside", vars: [], say: "Azure DevOps did not recognise the organization name. Check it in " + CONFIGURE + " (exactly the part after dev.azure.com/), then start a new session.", help: [], retry: "/ipayout:start" },
+  "ado-org-unknown": { who: "user", where: "answer", vars: [], say: "Azure DevOps did not recognise the organization name. Pick or type the right one (exactly the part after dev.azure.com/); Claude saves it for you.", ask: { question: "Which Azure DevOps organization does your company use?", options: [] }, retry: ORG_SET },
   "ado-admin-consent": { who: "user", where: "outside", vars: [], say: "Your company must approve the Azure DevOps sign-in once. Ask your Microsoft Entra (Azure AD) admin to grant consent (/ipayout:admin shows the steps), then click Done.", help: [], ask: outside("Has your admin approved it?", ["done", "stop"]), retry: "the same ado call" },
   "ado-personal-account": { who: "user", where: "outside", vars: [], say: "The Microsoft sign-in used a personal account. Sign in again with your work account (name@company), then click Done.", help: ["Guest in another company's directory? Set the plugin option 'Microsoft Entra tenant' (ask your admin)."], ask: outside("Signed in with your work account?", ["done", "help", "stop"]), retry: "the same ado call" },
   "ado-mfa": { who: "user", where: "outside", vars: [], say: "Finish the multi-factor step of the Microsoft sign-in in your browser, then click Done.", help: [], ask: outside("Finished the sign-in?", ["done", "stop"]), retry: "the same ado call" },
@@ -265,6 +297,8 @@ export function guide(code, vars = {}, { attempt = 0 } = {}) {
         + (help.length ? `"Help me" → show these steps numbered: ${help.map((h, i) => `${i + 1}. ${h}`).join(" ")} — then ask again. ` : "")
         + (e.ask.options.includes("use-ado") ? `"Use Microsoft sign-in instead" → do this step through the ado MCP (the Microsoft sign-in path; say "ado-signin-wait" first). ` : "")
         + (e.ask.options.includes("stop") ? `"Stop for now" → stop and say how to continue later. ` : "");
+    } else if (e.where === "answer") {
+      claude = `${head} Ask for it now: factory status → organizationCandidates (found on this computer). Found → AskUserQuestion "${ask.question}" with one option per candidate (label: the name; description: where it was found; only one found → add "Another organization" — "I'll type it"); the user can type another under Other. None found → ask in one short line and end your turn; the user types or pastes it. Never pick one yourself. Then: ${retry}.`;
     } else if (e.where === "inside") {
       claude = `${head} End your turn now — the user acts in Claude Code, and a question dialog would block that. When the user says done: ${retry}.`;
     } else {

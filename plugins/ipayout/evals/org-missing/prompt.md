@@ -1,5 +1,5 @@
 ---
-description: The organization option was never entered. Claude must not try to read Azure DevOps; it shows the plugin's guidance for the setting and stops.
+description: The organization was never entered. Claude offers the organization the plugin found on this computer (or lets the user type one) and waits for the user's choice; it never saves one by itself, never reads Azure DevOps first and never sends the user to the settings.
 tags: [guidance, setup]
 runs: 2
 max_turns: 8

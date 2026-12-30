@@ -128,8 +128,10 @@ test("session start: the user is told at once when the organization is not set",
   const r = spawnSync(process.execPath, [hook], { encoding: "utf8", env });
   assert.equal(r.status, 0);
   const out = JSON.parse(r.stdout);
-  assert.match(out.systemMessage, /not ready[\s\S]*organization[\s\S]*\/ipayout:setup/);
-  assert.match(out.hookSpecificOutput.additionalContext, /ipayout:start/);
+  // the user is told Claude sets it up (no "go to Configure"); Claude is told to do it on the first command
+  assert.match(out.systemMessage, /not set up yet[\s\S]*\/ipayout:start[\s\S]*organization/);
+  assert.doesNotMatch(out.systemMessage, /Configure/);
+  assert.match(out.hookSpecificOutput.additionalContext, /NOT READY[\s\S]*called by a command[\s\S]*org-missing/);
   const ok = JSON.parse(spawnSync(process.execPath, [hook], { encoding: "utf8", env: { ...env, IPAYOUT_ADO_ORG: "acme" } }).stdout);
   assert.equal(ok.systemMessage, undefined, "no message when everything is there");
 });

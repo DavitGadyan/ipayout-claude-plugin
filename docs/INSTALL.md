@@ -4,7 +4,7 @@ ipayout turns an Azure Boards ticket into a tested, reviewed **draft pull reques
 and the delivery; a person always merges.
 
 It works the same on **Windows, macOS and Linux**, in the **Claude desktop app** (Code tab; Windows and macOS), in
-**Claude Code in a terminal** (all three), or in **VS Code** (all three). This guide is for plugin version **6.0.0**.
+**Claude Code in a terminal** (all three), or in **VS Code** (all three). This guide is for plugin version **6.1.0**.
 
 > A readable version with a table of contents and per-system tabs: open **[ipayout-guide.html](ipayout-guide.html)**
 > in a browser.
@@ -76,7 +76,8 @@ Claude only finds newly installed programs after a full restart:
 
 ### 4. Enter the settings
 
-When asked: **Azure DevOps organization** — the part after `dev.azure.com/` (your admin can tell you), and
+When asked: **Azure DevOps organization** — the part after `dev.azure.com/` (not sure? leave it empty: `/ipayout:start`
+finds it on your computer or asks you, and saves it), and
 **Work mode** — keep `ask` (if in doubt, Claude asks; one click for the plan and one for the delivery; `deduce` =
 Claude decides most points itself — you can switch any time with `/ipayout:mode`).
 
@@ -93,6 +94,9 @@ Then restart Claude again (step 2).
 To change them later: desktop app **Plugins → ipayout → Configure**; terminal `/plugin` → ipayout.
 
 ### 5. Install the Claude browser extension (Chrome or Edge)
+
+**Shortcut:** skip this step and run `/ipayout:start` — Claude sees which browsers you have and whether the extension
+is in them, opens its install page in the right browser and tells you each click. The steps by hand:
 
 ipayout reads Azure DevOps — your projects, repositories, the board and its tickets — **in your own browser**, where
 you are already signed in. Claude does this through the **Claude** browser extension. It only reads there; every
@@ -114,9 +118,12 @@ Not possible here? Claude Code in **WSL** (use Claude Code for Windows), a login
 Bedrock / Google Cloud / Microsoft Foundry, or `/chrome` says *disabled by your organization's policy* (ask your
 admin). ipayout then reads through the Microsoft sign-in instead — slower, one more sign-in.
 
-### 6. Run `/ipayout:setup`
+### 6. Run `/ipayout:setup` (or just `/ipayout:start`)
 
-It checks everything and fixes what it can: Node.js and Git, the organization setting, Microsoft's Azure DevOps MCP
+Any ipayout command sets up what is missing before it continues, so `/ipayout:start` is enough. Claude installs Node.js
+and Git after one question (winget on Windows, Homebrew on macOS), finds or asks your organization and saves it (you
+confirm the name once, then type `/reload-plugins`), and opens the extension's install page. `/ipayout:setup` does all of
+it and also checks everything: Node.js and Git, the organization, Microsoft's Azure DevOps MCP
 server (downloads it), your Microsoft sign-in, the **browser extension** (it reads Azure DevOps in your browser once
 to prove it works), your projects and repositories, and the board. It ends with **Ready**, or with the one thing to
 do next.
@@ -252,7 +259,8 @@ are stuck anyway, run **`/ipayout:setup`** — it checks everything and says wha
 
 | You see | Do this |
 |---|---|
-| "ipayout is not ready on this computer" when a session starts | Follow the message, or run `/ipayout:setup`. |
+| "ipayout is not set up yet" / "not ready on this computer" when a session starts | Type `/ipayout:start` — Claude installs and sets up what is missing (it asks before installing). |
+| "Saved: ipayout uses the organization …" | Type `/reload-plugins`, then *done*. Still no Azure DevOps tools: `/mcp` → **plugin:ipayout:ado** → **Reconnect**. |
 | "The Claude browser extension is not connected" | Type `/chrome` and turn on **Enabled by default**, then type *done*. Not installed yet: step 5. |
 | "Azure DevOps wants you to sign in" | Sign in in the tab Claude opened (Claude's tab group in Edge/Chrome), then click **Done**. |
 | "…signed in as *someone*, and that account cannot open …" or "a personal Microsoft account" | In that Azure DevOps tab: your picture (top right) → **Sign out**, sign in with your work account, then **Done**. Several company directories: picture → **Switch directory**. |
@@ -265,9 +273,9 @@ are stuck anyway, run **`/ipayout:setup`** — it checks everything and says wha
 | "not part of the ipayout workflow" | Intended: ipayout only uses the Azure DevOps tools and actions of its workflow. |
 | `/chrome`: "disabled by your organization's policy" | Your admin turns on Claude in Chrome (`/ipayout:admin`). Meanwhile ipayout reads with the Microsoft sign-in. |
 | "Claude does not click, type or fill in forms in Azure DevOps" | Intended: Claude only reads Azure DevOps in the browser. |
-| "Connection closed", or the ipayout tools are missing | Install Node.js (step 1), then restart Claude (step 2). |
+| "Connection closed", or the ipayout tools are missing | Run `/ipayout:start` — Claude checks Node.js and installs it after one question; then restart Claude (step 2). Older ipayout (before 6.1) also hid its tools while the organization was empty: update the plugin. |
 | No sign-in window | Check the taskbar (Windows) or Dock (Mac). Nothing → press Esc; ipayout then shows how to get it back. On Linux a desktop browser must be the default browser. |
-| "organization name" / "Failed to fetch tenant" | The organization setting is wrong (step 4). |
+| "organization name" / "Failed to fetch tenant" | The organization is wrong: Claude asks for the right one and saves it. |
 | The sign-in asks for **admin approval** | Your company must approve it once — ask your Microsoft Entra admin. |
 | "personal account" | Sign in with your work account. |
 | Proxy, network or **certificate** errors | Ask IT for the proxy address or the company root certificate; `/ipayout:setup` shows the exact commands. |

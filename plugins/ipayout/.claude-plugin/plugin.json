@@ -1,6 +1,6 @@
 {
   "name": "ipayout",
-  "version": "6.0.0",
+  "version": "6.1.0",
   "icon": ".claude-plugin/icon.png",
   "description": "AI Software Factory blueprint for Claude: one Azure Boards ticket to a tested, independently reviewed draft PR in Azure Repos. Reads Azure DevOps in the user's own signed-in browser (Claude browser extension, Chrome or Edge); changes go through Microsoft's Azure DevOps MCP with the user's own Microsoft sign-in. No credentials, git sign-in or company data in the plugin.",
   "author": {
@@ -19,8 +19,8 @@
     "ado_org": {
       "type": "string",
       "title": "Azure DevOps organization",
-      "description": "Your company's organization name (the part after dev.azure.com/). Ask your admin.",
-      "required": true
+      "description": "Your company's organization name (the part after dev.azure.com/). Leave it empty if you are not sure: /ipayout:start finds or asks for it and saves it.",
+      "required": false
     },
     "ado_tenant": {
       "type": "string",

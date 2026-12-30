@@ -35,6 +35,14 @@ type: fixed
   "workMode": "ask (default; change with /ipayout:mode)",
   "session": "none — run /ipayout:start",
   "browser": {
+    "detected": [
+      {
+        "id": "edge",
+        "name": "Microsoft Edge",
+        "extension": true
+      }
+    ],
+    "next": "the Claude extension is installed in Microsoft Edge — no mcp__claude-in-chrome__* tools → factory guidance browser-not-connected",
     "connected": "Claude checks it: tools named mcp__claude-in-chrome__* (or enable__mcp__claude-in-chrome) are available; none → factory guidance browser-not-connected",
     "environment": {
       "supported": "unknown"

@@ -35,11 +35,37 @@ export function normalizeOrg(value) {
 }
 function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch { return s; } }
 
+/**
+ * The organization Claude saved for this user (factory org_set, after the user named it) — used only while the
+ * plugin option is empty, so an option set by the user or the company always wins. Lives in the protected records
+ * folder (Claude cannot write there with its file tools).
+ */
+export const savedOrgPath = (dataDir) => join(dataDir, "org.json");
+export function readSavedOrg(dataDir) {
+  try { return normalizeOrg(JSON.parse(readFileSync(savedOrgPath(dataDir), "utf8")).org).org; } catch { return null; }
+}
+export function writeSavedOrg(dataDir, org) {
+  const v = normalizeOrg(org);
+  if (!v.org) throw new Error(`"${String(org).slice(0, 80)}" is not an organization name`);
+  mkdirSync(dataDir, { recursive: true });
+  const tmp = `${savedOrgPath(dataDir)}.tmp`;
+  writeFileSync(tmp, JSON.stringify({ org: v.org, at: new Date().toISOString() }, null, 2));
+  renameSync(tmp, savedOrgPath(dataDir));
+  return v.org;
+}
+
 export function loadSettings(env = process.env) {
   const config = loadConfig();
   const opt = (name) => clean(env[`IPAYOUT_${name}`]) || clean(env[`CLAUDE_PLUGIN_OPTION_${name}`]);
-  // EVAL_IPAYOUT_ADO_ORG: `claude plugin eval` runs pass settings only as EVAL_* variables (evals/README.md)
-  const orgOption = normalizeOrg(opt("ADO_ORG") || clean(env.EVAL_IPAYOUT_ADO_ORG));
+  const dataDir = clean(env.IPAYOUT_DATA_DIR) || join(homedir(), ".ipayout");
+  // the plugin option first; EVAL_IPAYOUT_ADO_ORG: `claude plugin eval` runs pass settings only as EVAL_* variables
+  // (evals/README.md); last the organization the user named to Claude (org_set) while the option was empty
+  // (an option that is not an organization name gives way to it too: the user named the right one to Claude)
+  const fromOption = normalizeOrg(opt("ADO_ORG") || clean(env.EVAL_IPAYOUT_ADO_ORG));
+  const saved = fromOption.org ? null : readSavedOrg(dataDir);
+  const orgOption = fromOption.org ? { ...fromOption, source: "option" }
+    : saved ? { ...normalizeOrg(saved), source: "saved", ...(fromOption.problem ? { ignored: fromOption.raw } : {}) }
+      : { ...fromOption, source: null };
   return {
     config,
     org: orgOption.org,
@@ -49,7 +75,7 @@ export function loadSettings(env = process.env) {
     board: { project: opt("BOARD_PROJECT") || null, workColumn: opt("BOARD_WORK_COLUMN") || null, prColumn: opt("BOARD_PR_COLUMN") || null },
     // the work mode (ask | deduce, auto approvals) is read at each use from lib/mode.mjs: /ipayout:mode can change it
     workspaceRoot: workspaceRoot(env, config, orgOption.org || "default"),
-    dataDir: clean(env.IPAYOUT_DATA_DIR) || join(homedir(), ".ipayout"),
+    dataDir,
   };
 }
 

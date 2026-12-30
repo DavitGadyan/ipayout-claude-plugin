@@ -41,9 +41,13 @@ let problems = [];
 try { problems = checkPrereqs({ org: s.org, orgOption: s.orgOption }).filter((c) => !c.ok); } catch { /* never block the session */ }
 const out = { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: lines.join("\n") } };
 if (problems.length) {
-  const list = problems.map((p) => `• ${p.name}: ${p.detail}. ${p.fix}`).join("\n");
-  told.push(`ipayout is not ready on this computer:\n${list}\nRun /ipayout:setup to check and fix everything step by step.`);
-  out.hookSpecificOutput.additionalContext += `\nNOT READY — tell the user before anything else and offer /ipayout:setup:\n${list}`;
+  // the user is told what is missing and that Claude sets it up; Claude does it on the first ipayout command
+  const orgOnly = problems.every((p) => /^org-/.test(p.code || ""));
+  const list = problems.map((p) => `• ${p.name}: ${p.detail}`).join("\n");
+  told.push(orgOnly
+    ? "ipayout is not set up yet. Type /ipayout:start: Claude finds your Azure DevOps organization or asks you for it, and sets up the rest."
+    : `ipayout is not ready on this computer:\n${list}\nType /ipayout:start: Claude installs and sets up what is missing (it asks before installing).`);
+  out.hookSpecificOutput.additionalContext += `\nNOT READY — on the user's first ipayout command (or a question about Azure DevOps tickets), first run the /ipayout:setup procedure in "called by a command" mode: fix each item yourself (install after one question, ask the user only for what only they know), then continue the command. Never just tell the user to configure it:\n${problems.map((p) => `• ${p.name}: ${p.detail}${p.code ? ` (guidance ${p.code})` : ""}. ${p.fix || ""}`).join("\n")}`;
 }
 if (told.length) out.systemMessage = told.join("\n");
 process.stdout.write(JSON.stringify(out));

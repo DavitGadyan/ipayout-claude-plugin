@@ -48,6 +48,9 @@ and `factory` `guidance {code}` gives it for situations only Claude sees. Then:
   first). Never retry silently more than once; a code that keeps coming back escalates by itself.
 - **inside** (the user acts in Claude Code: `/chrome`, `/mcp`, Configure, restart): end your turn — a question dialog
   would block that. When the user says done, the note's retry.
+- **answer** (the user tells Claude a value, e.g. the organization): offer what the plugin found on this computer
+  (`status.organizationCandidates`) as AskUserQuestion options — the user can type another under Other; nothing found
+  → ask in one line and end the turn. Never pick a value yourself. Save it with the tool the note names (`org_set`).
 - **info**: tell it in one line and continue as the note says.
 - **claude**: fix it yourself (reopen the tab, navigate, run the script again), then continue. The user is not asked.
 - Before the first `ado` call of a session: `factory` `guidance` `ado-signin-wait` (the Microsoft sign-in opens).
@@ -286,6 +289,21 @@ give them, that is a critical question.
   folders tickets may change (e.g. `["project/"]`; edits and delivery outside are refused), `sensitive` (`paths`,
   `label`) and `maxFiles`.
 
+## Fix it, don't send the user away
+Whatever ipayout needs and is missing, Claude sets it up in the command the user typed — never "go to Configure",
+"run /ipayout:setup" or "restart and try again" as the answer. Run the `/ipayout:setup` procedure in **called by a
+command** mode, then continue the command:
+- **Node.js or Git** missing → one question, then Claude installs it (winget on Windows, Homebrew on macOS; Linux: the
+  command for the user's own terminal) → the restart is the only step left to the user.
+- **Organization** not set or wrong → Claude offers what it found (git remotes, Azure CLI, earlier use) or the user
+  types it → `factory` `org_set` (one confirmation) → `/reload-plugins`.
+- **Claude browser extension** → the plugin sees which browsers exist and whether the extension is in them
+  (`status.browser.detected`): Claude opens the install page in that browser (`factory` `open_page`) → the user clicks
+  Add → `/chrome`.
+- **Azure DevOps MCP server** → `factory` `setup_install`; not connected → `ado-reconnect`.
+Only what the user alone can do is theirs: a click in the browser, `/chrome`, `/reload-plugins`, a restart, an admin's
+permission. Ask before installing software; never run `sudo`.
+
 ## When something fails
 Tell the user in plain words what happened and the one thing to do; never continue around a failed safety step
 (an import that was refused, a delivery the guard blocked, a check of the factory): do not copy files another way,
@@ -296,7 +314,8 @@ Guidance codes cover the browser, the Microsoft sign-in, the organization option
 
 | Message contains | Tell the user |
 |---|---|
-| `Connection closed`, factory or ado tools missing | Node.js missing or Claude started before it was installed → `/ipayout:setup`, then `factory` `guidance` `restart-claude`. |
+| `Connection closed`, factory tools missing | Node.js missing or Claude started before it was installed → `/ipayout:setup` step 1 now (Claude checks and installs), then `factory` `guidance` `restart-claude`. |
+| ado tools missing | `factory` `guidance` `ado-reconnect` (after a new organization: `org-saved` — `/reload-plugins`). |
 | `Filename too long`, `could not create the local workspace` | Windows path limit: the workspace folder is too deep → tell the plugin owner (config `workspace_root`). |
 | A plugin file is locked, missing or quarantined (antivirus) | `factory` `guidance` `plugin-damaged`; if it persists, IT allows the `.claude/plugins` folder. Never copy the file back by hand. |
 | `refusing path`, "was NOT written to the workspace" | A file from the repository was not imported → stop the run and send the message to the plugin owner. |

@@ -9,10 +9,12 @@ argument-hint: "[question]"
 Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md`. Question, if any: `$ARGUMENTS` — answer it first in two or three
 plain sentences (from the table below and CONVENTIONS), then continue.
 
-1. **Where is the user?** `factory` `status` (no factory tools → Node.js missing or Claude not restarted:
-   recommend `/ipayout:setup`), `factory` `session_get`, `factory` `run_list` (active). No Azure DevOps calls needed.
+1. **Where is the user?** `factory` `status` (no factory tools → Node.js missing or Claude not restarted: offer to
+   fix it now — the `/ipayout:setup` procedure, step 1), `factory` `session_get`, `factory` `run_list` (active). No
+   Azure DevOps calls needed.
 2. **Recommend the next step** — the first that applies:
-   - not ready (`status.ready` false) → `/ipayout:setup`;
+   - not ready (`status.ready` false) → set it up now: the `/ipayout:setup` procedure in **called by a command** mode
+     (Claude installs after one question and asks only what it cannot find — e.g. the organization);
    - no `mcp__claude-in-chrome__*` tools (the browser extension that reads Azure DevOps is not connected) and
      `status.browser.environment.supported` is not `false` → `/ipayout:setup` (where it cannot work — WSL, API key,
      cloud provider — never recommend it for the browser: ipayout uses the Microsoft sign-in there);

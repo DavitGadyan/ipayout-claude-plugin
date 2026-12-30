@@ -1,13 +1,21 @@
 ---
 name: setup
-description: Install and check everything ipayout needs on this computer and for this user - Node.js, Git, Microsoft's Azure DevOps MCP server, the organization option, the Microsoft sign-in, the board project, the repository index of the projects and repositories this user can access, board columns, and the Claude browser extension in Chrome, Edge or another Chromium browser (required wherever it can run - ipayout reads projects and boards in the user's signed-in browser). Installs what it can after asking, and tells the user exactly what to do for anything else. Use for "set up ipayout", "install the plugin's dependencies", "ipayout doesn't work", "ado tools missing", "Connection closed".
+description: Install, set up and check everything ipayout needs on this computer and for this user - Node.js, Git, the Azure DevOps organization (found on this computer or asked, then saved by Claude), Microsoft's Azure DevOps MCP server, the Microsoft sign-in, the board project, the repository index of the projects and repositories this user can access, board columns, and the Claude browser extension in Chrome, Edge or another Chromium browser (required wherever it can run - ipayout reads projects and boards in the user's signed-in browser). Installs what it can after asking, and tells the user exactly what to do for anything else. Use for "set up ipayout", "install the plugin's dependencies", "ipayout doesn't work", "ado tools missing", "Connection closed".
 ---
 
 # /ipayout:setup — install and check everything
 
-Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md` (sections **Guidance** and **When something fails**). Work top to bottom. When a
-step cannot pass, stop there and tell the user the one thing to do next — never a list of guesses. Never install
-software without asking first. Keep the user posted with one short line per step ("Checking Git…").
+Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md` (sections **Guidance**, **Fix it, don't send the user away** and
+**When something fails**). Work top to bottom. **Claude does the setup**: it installs (after one question), finds and
+saves the organization, opens the extension's install page — the user only does what only they can (a click in the
+browser, `/chrome`, a restart). When a step cannot pass, stop there with the one thing to do next — never a list of
+guesses. Never install software without asking first. Keep the user posted with one short line per step ("Checking
+Git…").
+
+**Called by a command** (another ipayout command, or the SessionStart note "NOT READY"): run only the steps that are not
+ready — 1 (when the `factory` tools are missing), 2, 3, and 6 when the `ado` tools are needed — skip the final table,
+say "Set up — continuing <the command>" and continue that command with its arguments. A step that needs a restart
+ends the turn; after it the user types the command again and it continues.
 
 1. **Can the plugin run?** If the `factory` tools are not available (missing, or "Connection closed"), Claude cannot
    start the plugin's Node.js programs. Find the operating system and check with the shell (PowerShell on Windows,
@@ -23,13 +31,18 @@ software without asking first. Keep the user posted with one short line per step
        their own terminal — Debian/Ubuntu: `sudo apt-get install -y git` and
        `curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt-get install -y nodejs`;
        Fedora/RHEL: `sudo dnf install -y git nodejs` (then `node --version` must show v20 or later).
-   - Both present but the tools still missing → Claude was started before they were installed.
-   - Either way finish with the restart for this system and app: Windows desktop app — right-click the Claude icon
-     near the clock → **Quit**, open it again; Mac desktop app — **Cmd+Q**, open it again; terminal — `/exit`, open
-     a new terminal, start `claude`; VS Code — restart VS Code. Then `/ipayout:setup` again. Stop.
-2. **Prerequisites** — `factory` `status` → `prerequisites`. For every item with `ok: false` show its `fix`; a missing
-   Git → offer to install it as in step 1. An item with a `code` (organization missing or invalid) → `factory`
-   `guidance` with that code; stop. `org-corrected` → show its note in one line and go on.
+   - Both present but the tools still missing → first type `/reload-plugins` (the plugin's servers start again; then
+     "done"); still missing → Claude was started before they were installed: restart.
+   - The restart for this system and app: Windows desktop app — right-click the Claude icon near the clock →
+     **Quit**, open it again; Mac desktop app — **Cmd+Q**, open it again; terminal — `/exit`, open a new terminal,
+     start `claude`; VS Code — restart VS Code. Then type the same command again (it continues the setup). Stop.
+2. **Prerequisites and organization** — `factory` `status` → `prerequisites`. A missing Git → offer to install it as in
+   step 1 (no restart needed for the rest of the setup). An item with a `code`:
+   - `org-missing`, `org-invalid` → `factory` `guidance` with that code and follow it: Claude offers
+     `status.organizationCandidates` (git remotes of the open folder, the Azure CLI's default, earlier use) or the user
+     types or pastes it → `factory` `org_set` (Claude Code asks to confirm the name) → its `next`: the user types
+     `/reload-plugins` and done → continue here. Never pick an organization yourself.
+   - `org-corrected` → show its note in one line and go on.
 3. **Claude browser extension (required wherever it can run)** — ipayout reads projects, repositories, the board
    and its tickets in the user's own browser, where they are already signed in to Azure DevOps (changes still go
    through the `ado` MCP and its Microsoft sign-in). Supported: **Google Chrome, Microsoft Edge**, and other Chromium
@@ -41,12 +54,16 @@ software without asking first. Keep the user posted with one short line per step
      `factory` `browser_read {what: "me"}` → run the script with `javascript_tool` → "✅ browser: signed in to Azure
      DevOps as <name> <email>". Anything wrong (sign-in page, wrong or personal account, permission, closed browser)
      → the hook adds guidance; follow it (CONVENTIONS **Guidance**), then test again.
-   - **Not connected** → AskUserQuestion "Is the Claude extension installed in your browser?" — **Not yet** /
-     **Installed, not connected** / **I don't know**.
-     - Installed, not connected → `factory` `guidance` `browser-not-connected` (the user types `/chrome`; end the turn).
-     - Not yet / I don't know → AskUserQuestion "Which browser do you use for Azure DevOps?" — **Microsoft Edge** /
-       **Google Chrome** / **Another (Brave, Arc, Vivaldi, Opera)**. Then the steps for that browser, numbered, one
-       screen:
+   - **Not connected** → `status.browser.detected` (the browsers this user has, and whether the Claude extension is in
+     one of their profiles) and `status.browser.next` say what is missing — never ask what the computer already shows:
+     - Extension installed (in any browser) → `factory` `guidance` `browser-not-connected` (the user types `/chrome`;
+       end the turn).
+     - Browsers found, none with the extension → several: AskUserQuestion "Which browser do you use for Azure
+       DevOps?" with the detected browsers (most used first: Edge, Chrome); one: use it → `factory` `open_page`
+       {page: "extension", browser: its id} (the store page opens there) → follow its guidance
+       (`browser-extension-missing`: Done → check the tools; none → `browser-not-connected`).
+     - No browser found → `factory` `guidance` `browser-none`.
+     - `open_page` could not open it → show its `tell` and the steps below for that browser, numbered, one screen:
        1. Install **Claude** from the Chrome Web Store: `status.browser.install`
           (https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn). **Edge**: open that
           link in Edge → **Allow extensions from other stores** → **Allow** → **Get** → **Add extension**. **Chrome**:
@@ -69,9 +86,9 @@ software without asking first. Keep the user posted with one short line per step
    procedure): number of projects and repositories, and how many have no summary.
 6. **Azure DevOps MCP server** — say "Downloading Microsoft's Azure DevOps MCP server (first time: up to a minute)",
    then `factory` `setup_install`. `ok: false` → show `fix` and the last lines of `output`, stop. Then check that the
-   `ado` tools are available in this session; if not → "type `/mcp`, choose **plugin:ipayout:ado → Reconnect** (or
-   quit and reopen Claude), then run `/ipayout:setup` again", stop. If `status.adoServer.problem` is set and recent,
-   show it with its `fix`.
+   `ado` tools are available in this session (ToolSearch "+plugin_ipayout_ado"); if not → `factory` `guidance`
+   `ado-reconnect` (the user reconnects it in `/mcp` and types done → check again). If `status.adoServer.problem` is
+   set and recent, show it with its `fix`.
 7. **Microsoft sign-in (for changes)** — `factory` `guidance` `ado-signin-wait`, then `ado` `core_whoami` →
    "✅ Microsoft sign-in: <name> <email>". The hook compares it with the browser's account (a mismatch is guidance).
    Errors become guidance (the hook adds it). Signed in to the wrong company (a guest account, several tenants) → set

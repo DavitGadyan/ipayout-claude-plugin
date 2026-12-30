@@ -7,7 +7,10 @@ import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { PLUGIN_ROOT, boardPolicy, loadSettings, publicSettings, scratchRoot, writeBoardChoice } from "./lib/settings.mjs";
+import { PLUGIN_ROOT, boardPolicy, loadSettings, normalizeOrg, publicSettings, scratchRoot, writeBoardChoice, writeSavedOrg } from "./lib/settings.mjs";
+import { findOrgCandidates } from "./lib/org-detect.mjs";
+import { BROWSERS, detectBrowsers, openPage } from "./lib/browser-detect.mjs";
+import { saveOptions } from "./lib/configure.mjs";
 import { findProject, indexStatus, indexTable, knownRepos, readIndex, readSummaries, resolveRepo, writeSummaries } from "./lib/repo-index.mjs";
 import { RunError, RunStore, STATES, TERMINAL } from "./lib/runs.mjs";
 import { validateContext } from "./lib/session.mjs";
@@ -21,7 +24,7 @@ import { MODE_NAMES, workMode, writeModeChoice } from "./lib/mode.mjs";
 import { EXTENSION_URL, READ_KINDS, REPO_PAGE, browserScript, orgUrl, readParams } from "./lib/browser.mjs";
 import { CATALOGUE, browserEnvironment, guide } from "./lib/guidance.mjs";
 
-const settings = loadSettings();
+const settings = loadSettings(); // refreshed in place by org_set
 const wm = () => workMode(settings.dataDir); // read each time: /ipayout:mode can change it during the session
 export const PLUGIN_VERSION = (() => { try { return JSON.parse(readFileSync(join(PLUGIN_ROOT, ".claude-plugin", "plugin.json"), "utf8")).version; } catch { return "unknown"; } })();
 const store = new RunStore(settings.dataDir);
@@ -127,26 +130,41 @@ function deliveryInstructions(run, files) {
   };
 }
 
+/** The next browser step for /ipayout:setup, from what this computer shows (only the tool list proves "connected"). */
+function browserNext(env, detected) {
+  if (env.supported === false) return `cannot work here (${env.reason}) — factory guidance ${env.code}; the Microsoft sign-in path`;
+  if (!detected.length) return "no Chrome or Edge found for this user — factory guidance browser-none (on Windows offer Edge: it comes with Windows)";
+  const withExt = detected.filter((b) => b.extension);
+  if (!withExt.length) return `the Claude extension is not installed (${detected.map((b) => b.name).join(", ")}) — ask which browser (if several), then factory open_page {page: "extension", browser}`;
+  return `the Claude extension is installed in ${withExt.map((b) => b.name).join(", ")} — no mcp__claude-in-chrome__* tools → factory guidance browser-not-connected`;
+}
+
 const TOOLS = {
   status: {
-    description: "Show this session's context (organization, project, user, repositories — chosen with /ipayout:start), the neutral team policy, prerequisites with a fix for each problem (Node.js, Git, npx, organization option), what the Azure DevOps MCP server last reported (adoServer) and active runs. Read-only. Call this first.",
+    description: "Show this session's context (organization, project, user, repositories — chosen with /ipayout:start), the neutral team policy, prerequisites with a fix for each problem (Node.js, Git, npx, organization), organizationCandidates (found on this computer when no organization is set), the browsers and whether the Claude extension is installed in them (browser.detected, browser.next), what the Azure DevOps MCP server last reported (adoServer) and active runs. Read-only. Call this first.",
     schema: {},
     run() {
       const checks = checkPrereqs({ org: settings.org, orgOption: settings.orgOption });
+      const env = browserEnvironment(process.env, { readText: (f) => readFileSync(f, "utf8") });
+      const detected = env.supported === false ? [] : detectBrowsers();
       return {
         pluginVersion: PLUGIN_VERSION,
         ready: checks.every((c) => c.ok),
         prerequisites: checks,
+        ...(settings.org ? {} : { organizationCandidates: findOrgCandidates({ dirs: [process.env.CLAUDE_PROJECT_DIR, process.cwd(), settings.workspaceRoot], dataDir: settings.dataDir }) }),
         adoServer: readAdoStatus(settings.dataDir) || { state: "unknown", note: "the ado server has not reported yet in this or an earlier session" },
         browser: {
           purpose: "Projects, repositories, the board and its tickets are read in the user's own signed-in browser (Chrome, Edge or another Chromium browser) with the Claude browser extension — no second sign-in. Ticket work (claim, branch, commits, PR) still uses the ado MCP with its Microsoft sign-in.",
           connected: "Claude checks it: tools named mcp__claude-in-chrome__* (or enable__mcp__claude-in-chrome) are available; none → factory guidance browser-not-connected",
-          environment: browserEnvironment(process.env, { readText: (f) => readFileSync(f, "utf8") }),
+          environment: env,
+          detected,
+          next: browserNext(env, detected),
           install: EXTENSION_URL,
           azureDevOps: settings.org ? orgUrl(settings.org) : null,
         },
         platform: process.platform,
-        organization: settings.org || (settings.orgOption?.problem ? `"${settings.orgOption.raw}" is not an organization name — plugin option 'Azure DevOps organization'` : "not set — plugin option 'Azure DevOps organization'"),
+        organization: settings.org || (settings.orgOption?.problem ? `"${settings.orgOption.raw}" is not an organization name — Claude asks the user (guidance org-invalid)` : "not set — Claude asks the user (guidance org-missing)"),
+        organizationSource: settings.orgOption?.source === "saved" ? "named by the user to Claude (org_set)" : settings.orgOption?.source === "option" ? "plugin option" : null,
         workMode: `${wm().describe} (${wm().source}; change with /ipayout:mode)`,
         session: session || "none — run /ipayout:start",
         board: { project: settings.board?.project || "chosen in /ipayout:start", workColumn: settings.board?.workColumn || "the board's first in-progress column", prColumn: settings.board?.prColumn || "a column named PR, else asked once" },
@@ -167,6 +185,41 @@ const TOOLS = {
       return r.ok
         ? { ...r, next: "Downloaded. If the ado tools were missing or failed earlier in this session, reconnect the ado server (type /mcp → plugin:ipayout:ado → Reconnect) or quit and reopen Claude; then run /ipayout:start." }
         : r;
+    },
+  },
+
+  org_set: {
+    description: "Save the Azure DevOps organization the USER named — picked from status.organizationCandidates or typed (a pasted https://dev.azure.com/<org>/… address is fine) — for ipayout on this computer, and in the plugin option when Claude Code's `claude plugin configure` command is available. Never with a name the user did not choose. Claude Code asks the user to confirm. Returns {org, savedInPluginOption, guidance, next}: follow next (the user reloads the plugins once).",
+    schema: { org: { type: "string", description: "The organization name or its address, as the user gave it." }, required: ["org"] },
+    run(a) {
+      const v = normalizeOrg(a.org);
+      if (!v.org) throw new Error(guide("org-invalid", { value: a.org }).text);
+      writeSavedOrg(settings.dataDir, v.org);
+      const option = saveOptions({ ado_org: v.org });
+      Object.assign(settings, loadSettings());
+      // a valid but wrong plugin option still wins until it is changed: the user changes it when Claude could not
+      const blocked = settings.orgOption?.source === "option" && settings.org?.toLowerCase() !== v.org.toLowerCase() && !option.saved;
+      const g = guide(blocked ? "org-configure" : "org-saved", { org: v.org });
+      return { org: v.org, savedInPluginOption: option.saved, ...(option.saved ? {} : { notSavedInOption: option.why }), azureDevOps: orgUrl(v.org), guidance: g, next: g.claude };
+    },
+  },
+
+  open_page: {
+    description: "Open one of ipayout's pages in the user's browser — page extension: the Claude extension in the Chrome Web Store; azure-devops: https://dev.azure.com/<org> (to sign in once). browser: an id from status.browser.detected (edge, chrome, brave, arc, vivaldi, opera, chromium), empty = the default browser. Only these fixed addresses. Returns {opened, guidance, next}.",
+    schema: { page: { type: "string", enum: ["extension", "azure-devops"] }, browser: { type: "string" }, required: ["page"] },
+    async run(a) {
+      oneOf(a.page, ["extension", "azure-devops"], "page");
+      if (a.page === "azure-devops" && !settings.org) throw new Error("no organization yet — guidance org-missing first");
+      const url = a.page === "extension" ? EXTENSION_URL : orgUrl(settings.org);
+      // any browser ipayout knows (Edge comes with Windows even before its first start); empty = the default browser
+      const id = a.browser ? String(a.browser).toLowerCase() : null;
+      const b = id ? BROWSERS.find((x) => x.id === id) : null;
+      if (id && !b) throw new Error(`browser must be one of: ${BROWSERS.map((x) => x.id).join(", ")} — or empty for the default browser`);
+      const r = await openPage(url, b?.id || null);
+      const where = b?.name || "your browser";
+      if (!r.ok) return { opened: false, url, error: r.error, tell: `Open ${url} in ${where} yourself.`, next: a.page === "extension" ? "Show tell, then the numbered install steps for that browser (/ipayout:setup step 3)." : "Show tell; the user signs in there once, then continue." };
+      const g = a.page === "extension" ? guide("browser-extension-missing", { browser: where }) : null;
+      return { opened: true, url, ...(g ? { guidance: g, next: g.claude } : { next: "The user signs in to Azure DevOps in that tab once; then continue." }) };
     },
   },
 

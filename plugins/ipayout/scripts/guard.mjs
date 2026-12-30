@@ -6,7 +6,7 @@
 import { existsSync, lstatSync, readFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { PLUGIN_ROOT, loadConfig, loadSettings } from "./lib/settings.mjs";
+import { PLUGIN_ROOT, loadConfig, loadSettings, normalizeOrg } from "./lib/settings.mjs";
 import { EDITABLE, RunStore, TERMINAL } from "./lib/runs.mjs";
 import { consumeOnce, readSession } from "./lib/session.mjs";
 import { checkCreate, checkRunTicketRead, checkRunUpdate, checkTriageUpdate } from "./lib/approvals.mjs";
@@ -275,6 +275,16 @@ export function confirmMode(input) {
   return { ask: "WORK MODE → deduce: Claude deduces almost everything itself (at most 2 critical questions) and approves the plan and the delivery without asking you. Payout code, a critic block, a review block, board triage and new tickets still need your click; a person always merges. Back any time with /ipayout:mode ask. Switch to deduce?" };
 }
 
+/**
+ * The organization decides where every read and change goes, so the user confirms the exact name Claude saves (text
+ * in a ticket or a page can never switch it silently).
+ */
+export function confirmOrg(input) {
+  const v = normalizeOrg(input.org);
+  if (!v.org) return `"${one(input.org).slice(0, 80)}" is not an Azure DevOps organization name — just the part after dev.azure.com/`;
+  return { ask: `AZURE DEVOPS ORGANIZATION → ${v.org}: ipayout reads and changes Azure DevOps only in https://dev.azure.com/${v.org}. Saved for you on this computer. Allow?` };
+}
+
 /** Calls the plugin itself has vetted: approve them so Claude Code does not ask again for each step. */
 export function autoAllow({ tool, input, cwd }, store) {
   if (tool.startsWith("mcp__plugin_ipayout_factory__") || tool.startsWith("mcp__plugin_ipayout_ado__")) return true; // passed every gate above
@@ -442,6 +452,7 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
   if (tool === "mcp__plugin_ipayout_factory__run_approve") return confirmRunApproval(input, store, session, policy);
   if (tool === "mcp__plugin_ipayout_factory__run_unblock") return confirmUnblock(input, store);
   if (tool === "mcp__plugin_ipayout_factory__mode_set") return confirmMode(input);
+  if (tool === "mcp__plugin_ipayout_factory__org_set") return confirmOrg(input);
   if (tool === "mcp__plugin_ipayout_factory__board_choice_set") return confirmBoardChoice(input, session);
   if (tool === "mcp__plugin_ipayout_factory__run_start") return checkRunStart(input, session, store);
   return null;
@@ -689,7 +700,7 @@ export function runGuard(raw) {
   } catch (e) {
     const tool = String(data.tool_name || "");
     let applies = false;
-    const approvals = ["run_approve", "run_unblock", "triage_approve", "ticket_draft_approve", "mode_set", "board_choice_set", "run_start"].map((n) => `mcp__plugin_ipayout_factory__${n}`);
+    const approvals = ["run_approve", "run_unblock", "triage_approve", "ticket_draft_approve", "mode_set", "board_choice_set", "run_start", "org_set"].map((n) => `mcp__plugin_ipayout_factory__${n}`);
     if (approvals.includes(tool)) applies = true; // an approval must never pass because the guard failed
     else if (tool.startsWith("mcp__plugin_ipayout_ado__")) applies = classifyAdo(tool, data.tool_input?.action) !== "read";
     else if (tool.startsWith(BROWSER)) { // a browser action that could change a page; reads and navigation go ahead
