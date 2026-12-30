@@ -80,6 +80,9 @@ Works in the Claude desktop app (Windows, macOS), Claude Code in a terminal and 
    ticket"*). The first `/ipayout:start` also builds the repository index (refreshed when older than 7 days). When
    work on a ticket starts, the Microsoft sign-in opens once for the session.
 
+See it work, from an Open ticket to a pull request in code review: **[part 1](https://www.loom.com/share/e62f505f24104ad09729321557d11d90)** (5:02) ·
+**[part 2](https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08)** (4:46).
+
 Step-by-step guide with troubleshooting: **[docs/INSTALL.md](docs/INSTALL.md)** — or download
 **[docs/ipayout-guide.html](docs/ipayout-guide.html)** and open it in a browser (table of contents, Windows / macOS /
 Linux tabs, copy buttons, printable).

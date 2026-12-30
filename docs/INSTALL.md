@@ -155,6 +155,17 @@ do next.
 
 ## Every session
 
+**Watch it work — from an Open ticket to a pull request in code review** (a live run; tickets on the
+IPSDevelopmentBoard board, code in another project):
+
+| Part | What it shows |
+|---|---|
+| [Part 1 (5:02)](https://www.loom.com/share/e62f505f24104ad09729321557d11d90) | `/ipayout:start` reads your account in the browser ([0:20](https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=20)) · board columns and open tickets ([1:00](https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=60)) · the whole board, ticket names its code location ([2:20](https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=140)) · pick a ticket, Claude researches it ([2:55](https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=175)) · answer Claude's questions or send them to colleagues ([3:40](https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=220)) |
+| [Part 2 (4:46)](https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08) | plan approved, ticket in the work column ([0:20](https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=20)) · answers saved in the ticket ([0:35](https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=35)) · checks, review, approval, pull request ([2:00](https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=120)) · ticket in the code review column, PR in the other project ([3:20](https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=200)) · `/ipayout:runs <id> resume` and `/ipayout:help` ([4:00](https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=240)) |
+
+At 1:20 in part 2 the run stopped at the old 400-file limit; since 6.2.1 large repositories copy only the planned
+files and the run continues.
+
 1. Type **`/ipayout:start`**.
 2. Claude opens a tab with your Azure DevOps organization in your browser and reads your projects there — **no
    sign-in**, because you are already signed in. The first time, the extension may ask to allow `dev.azure.com`:

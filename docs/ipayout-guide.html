@@ -211,6 +211,12 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 .install-video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 .install-steps { margin: 6px 0 18px; padding-left: 22px; display: grid; gap: 6px; font-size: 15px; }
 .install-steps .vt { white-space: nowrap; margin-left: 4px; font: 600 12.5px/1 var(--f-mono); text-decoration: none; }
+/* the two demo videos at the top of Every day */
+.demo { margin: 4px 0 18px; }
+.demo-title { margin: 0 0 4px; font: 600 17px/1.35 var(--f-display); }
+.demo-grid { display: grid; gap: 18px; }
+@media (min-width: 1100px) { .demo-grid { grid-template-columns: 1fr 1fr; } }
+.demo .install-steps { font-size: 14.5px; }
 /* video walkthrough: the steps beside it jump to their moment; the step on screen is highlighted */
 .video-shot { margin: 4px 0 10px; }
 .video-shot video { display: block; width: 100%; height: auto; aspect-ratio: 1280 / 728; background: #0c0c0c; }
@@ -264,6 +270,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
   :root { --bg: #fff; --surface: #fff; --surface-2: #f4f4f4; --code-bg: #f4f4f4; --code-fg: #111; --code-muted: #555; }
   .toc, .toc-mobile, .os-bar, .copy, .filter, .skip { display: none !important; }
   .video-shot, .install-video { display: none !important; }
+  .demo .shot-cap a { color: inherit; }
   .layout { display: block; padding: 0; }
   html[data-os] [data-os-only] { display: block !important; }
   html[data-os] .os-block { border: 1px solid #ccc; padding: 10px 12px; }
@@ -459,6 +466,41 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
     <section id="session">
       <h2><span class="num">04</span>Every day</h2>
       <p class="sub">Three steps per ticket.</p>
+      <div class="demo" id="demo">
+        <h3 class="demo-title">Watch it work: from an Open ticket to a pull request in code review</h3>
+        <p class="shot-cap">A live run in two parts: tickets from the <strong>IPSDevelopmentBoard</strong> board, code changed in another project (<strong>TestProject</strong>). Sample tickets; the steps are the same for any project.</p>
+        <div class="demo-grid">
+          <div>
+            <figure class="shot install-video">
+              <div class="shot-bar"><i></i><i></i><i></i><span>Part 1 · Open ticket → questions answered · 5:02</span></div>
+              <div class="embed"><iframe src="https://www.loom.com/embed/e62f505f24104ad09729321557d11d90?hideEmbedTopBar=true" title="Demo part 1: from an Open ticket to the answered questions (video, 5:02)" loading="lazy" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+            </figure>
+            <ol class="install-steps" aria-label="Part 1 (the time opens the video there)">
+              <li><code>/ipayout:start</code> with Azure DevOps open in the browser: Claude reads your account there, no extra sign-in. <a class="vt" href="https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=20">▶ 0:20</a></li>
+              <li>It reads the board's columns and the open tickets of the board project. <a class="vt" href="https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=60">▶ 1:00</a></li>
+              <li>Tickets live on one board project; the code lives in other projects. <a class="vt" href="https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=80">▶ 1:20</a></li>
+              <li><code>/ipayout:board</code> shows the whole board; ticket 1622 names its code location (TestProject). <a class="vt" href="https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=140">▶ 2:20</a></li>
+              <li>Pick the ticket: Claude researches it and the repository it names. <a class="vt" href="https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=175">▶ 2:55</a></li>
+              <li>Claude asks its open questions: answer them yourself (<strong>Recommended</strong> where it fits) or send them to colleagues. <a class="vt" href="https://www.loom.com/share/e62f505f24104ad09729321557d11d90?t=220">▶ 3:40</a></li>
+            </ol>
+            <p class="shot-cap"><a href="https://www.loom.com/share/e62f505f24104ad09729321557d11d90">Watch part 1 on Loom</a></p>
+          </div>
+          <div>
+            <figure class="shot install-video">
+              <div class="shot-bar"><i></i><i></i><i></i><span>Part 2 · plan approved → PR in code review · 4:46</span></div>
+              <div class="embed"><iframe src="https://www.loom.com/embed/4adb150954014a36ac037cabc7c1bf08?hideEmbedTopBar=true" title="Demo part 2: from the approved plan to the pull request in code review (video, 4:46)" loading="lazy" allow="fullscreen" referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+            </figure>
+            <ol class="install-steps" aria-label="Part 2 (the time opens the video there)">
+              <li>Plan approved: the ticket moves to the second column (work) and Claude writes the code. <a class="vt" href="https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=20">▶ 0:20</a></li>
+              <li>The questions and answers are saved in the ticket — transparent and traceable. <a class="vt" href="https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=35">▶ 0:35</a></li>
+              <li>Final stages: checks, review, your approval, the pull request. <a class="vt" href="https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=120">▶ 2:00</a></li>
+              <li>The ticket moves to the code review (PR) column; its pull request is in the other project. <a class="vt" href="https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=200">▶ 3:20</a></li>
+              <li>A ticket stopped? <code>/ipayout:runs &lt;id&gt; resume</code>. In doubt? <code>/ipayout:help</code>. <a class="vt" href="https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08?t=240">▶ 4:00</a></li>
+            </ol>
+            <p class="shot-cap">At 1:20 the run stopped at the old 400-file limit; since 6.2.1 a large repository copies only the planned files, so it continues on its own. <a href="https://www.loom.com/share/4adb150954014a36ac037cabc7c1bf08">Watch part 2 on Loom</a></p>
+          </div>
+        </div>
+      </div>
       <div class="parts">
         <details class="part" id="day-start"><summary><span class="step-n">1</span>Type <code>/ipayout:start</code></summary>
           <div class="body"><p>Claude opens your Azure DevOps organization in your browser and reads your projects there — no sign-in. Pick the ticket board project. The first time, Claude also lists your repositories (it only reads). When work on a ticket starts, a Microsoft sign-in opens once for the session.</p></div>
