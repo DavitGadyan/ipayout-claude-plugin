@@ -13,25 +13,30 @@ plain sentences (from the table below and CONVENTIONS), then continue.
    recommend `/ipayout:setup`), `factory` `session_get`, `factory` `run_list` (active). No Azure DevOps calls needed.
 2. **Recommend the next step** — the first that applies:
    - not ready (`status.ready` false) → `/ipayout:setup`;
+   - no `mcp__claude-in-chrome__*` tools (the browser extension that reads Azure DevOps is not connected) and
+     `status.browser.environment.supported` is not `false` → `/ipayout:setup` (where it cannot work — WSL, API key,
+     cloud provider — never recommend it for the browser: ipayout uses the Microsoft sign-in there);
    - no project selected → `/ipayout:start`;
+   - the repository index is empty or old (`status.repositoryIndex.stale`) → `/ipayout:index`;
    - an unfinished run → continue it (`/ipayout:runs <id> resume`) or cancel it;
    - a run blocked by its review → `/ipayout:runs <id> unblock` (the user decides);
-   - a run waiting for the ticket author → `/ipayout:runs <id> resume` (reads their answer, if any);
+   - a run waiting for the ticket creator → `/ipayout:runs <id> resume` (reads their answer, if any);
    - otherwise → pick a ticket (the **ticket picker**, CONVENTIONS).
 3. **Commands** — one compact table:
 
    | Command | What it does | When |
    |---|---|---|
-   | `/ipayout:setup` | Installs and checks everything; Microsoft sign-in test | First time, or when something fails |
-   | `/ipayout:start` | Signs in, picks the project, offers tickets | Start of every session |
-   | `/ipayout:board` | Your tickets, unassigned ones, PRs, stale claims | To see the whole picture |
-   | `/ipayout:ticket [id]` | One ticket → plan → code → checks → review → draft PR | To work on a ticket |
+   | `/ipayout:setup` | Installs and checks everything — Node.js, Git, the Claude browser extension (Chrome/Edge), the Microsoft sign-in | First time, or when something fails |
+   | `/ipayout:start` | Reads Azure DevOps in your signed-in browser, picks the board project, updates the repository index, offers tickets | Start of every session |
+   | `/ipayout:index` | Lists every project and repository you can access, one line each about what it holds | When a repository is missing |
+   | `/ipayout:board` | Tickets Claude can take, tickets in progress, PRs, stale claims | To see the whole picture |
+   | `/ipayout:ticket [id]` | One ticket from the first column → plan → code → checks → review → a draft PR per repository | To work on a ticket |
    | `/ipayout:new <change>` | Creates a work item from your words, then implements it | When there is no ticket yet |
    | `/ipayout:pr-fix <repo> <pr>` | Acts on review comments and failed builds | After reviewers commented or a build failed |
    | `/ipayout:triage` | Suggests and sets the right state of every open item | When the board looks wrong |
-   | `/ipayout:board-setup` | Reads the board, adds a missing Doing or PR column (one click) | A ticket disappeared from the board |
+   | `/ipayout:board-setup` | Reads the board, adds a missing work or PR column (one click) | A ticket disappeared from the board |
    | `/ipayout:runs` | Shows, resumes, cancels or unblocks runs; cleanup | After an interruption |
-   | `/ipayout:mode [ask\|deduce]` | ask = only critical questions + one click each for plan and delivery; deduce = fully automatic, at most 2 questions | To get fewer questions, or to approve again yourself |
+   | `/ipayout:mode [ask\|deduce]` | ask = Claude answers what the code shows and asks the rest (to the ticket creator), one click each for plan and delivery; deduce = at most 2 questions, approvals automatic; the repository is never guessed | To get fewer questions, or to approve again yourself |
    | `/ipayout:history` | Every delivered request, by requester, from Azure Repos | To see who changed what |
    | `/ipayout:admin` | Company setup checklist | Admins, once |
    | `/ipayout:help` | This advice | Any time |

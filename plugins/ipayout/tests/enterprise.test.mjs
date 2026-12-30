@@ -136,7 +136,7 @@ test("payout code: files from the baseline .ipayout.json; the PR must carry the 
   const run = store.get("wi70-20260101000000");
   run.state = "creating_pull_request";
   store.save(run);
-  const pr = { action: "create", repositoryId: "demo", project: "Payments", sourceRefName: "refs/heads/ticket/70-x", targetRefName: "refs/heads/main", isDraft: true, workItems: "70" };
+  const pr = { action: "create", repositoryId: "demo", project: "Payments", sourceRefName: "refs/heads/ticket/70-x", targetRefName: "refs/heads/main", isDraft: true };
   assert.match(gate(ado("repo_pull_request_write"), pr), /changes payout code.*labels \["payout-code"\]/);
   assert.equal(gate(ado("repo_pull_request_write"), { ...pr, labels: ["payout-code"] }), null);
   run.evidence = { pr: { id: 9 } };
@@ -144,7 +144,7 @@ test("payout code: files from the baseline .ipayout.json; the PR must carry the 
   assert.match(gate(ado("repo_pull_request_write"), { ...pr, labels: ["payout-code"] }), /already opened PR !9/, "never a second PR");
   // the plan prompt knows payout paths from the .ipayout.json as Azure Repos returned it
   hook(ado("repo_file"), { action: "get_content", repositoryId: "demo", project: "Payments", path: "/.ipayout.json" }, text(JSON.stringify({ sensitive: { paths: ["src/Payouts/"] } })));
-  assert.deepEqual(session().repoConfig.demo.sensitive.paths, ["src/Payouts/"]);
+  assert.deepEqual(session().repoConfig.r1.sensitive.paths, ["src/Payouts/"], "kept per repository id (names repeat across projects)");
 });
 
 test("line endings and BOM: a silent change is caught before delivery", () => {
@@ -179,8 +179,11 @@ test("pipelines: builds and logs can be read for /pr-fix; nothing can be run, ch
   const s = session();
   assert.equal(checkAdoGate(ado("pipelines_build"), { action: "list", project: "Payments" }, s, runs), null);
   assert.equal(checkAdoGate(ado("pipelines_build_log"), { action: "get_content", project: "Payments", buildId: 1, logId: 2 }, s, runs), null);
-  assert.ok(checkAdoGate(ado("pipelines_run"), { action: "list", project: "Payments" }, s, runs));
-  assert.ok(checkAdoGate(ado("pipelines_write"), { action: "queue", project: "Payments" }, s, runs));
+  assert.equal(checkAdoGate(ado("pipelines_run"), { action: "list", project: "Payments" }, s, runs), null, "pipelines_run lists runs (a read)");
+  assert.ok(checkAdoGate(ado("pipelines_write"), { action: "run_pipeline", project: "Payments" }, s, runs), "running a pipeline is never allowed");
+  assert.ok(checkAdoGate(ado("pipelines_write"), { action: "queue", project: "Payments" }, s, runs), "an action the plugin does not know");
+  assert.match(checkAdoGate(ado("wit_backlog_future_write_tool"), { project: "Payments" }, s, runs), /not part of the ipayout workflow/, "a tool a later server version adds");
+  assert.match(checkAdoGate(ado("wit_work_item"), { action: "delete", id: 1 }, s, runs), /not part of the ipayout workflow/, "a new action of a read tool");
   assert.match(checkAdoGate(ado("pipelines_artifact"), { action: "download", project: "Payments" }, s, runs), /artifacts/);
 });
 
@@ -223,9 +226,9 @@ test("review fixes (5.9.0): approvals, branches, PRs and records cannot be bent"
   assert.equal(checkAdoGate(ado("repo_create_branch"), { repositoryId: "demo", project: "Payments", branchName: branch, sourceBranchName: "refs/heads/main" }, s, gateRuns(store)), null);
   const prRun = store.get("wi70-20260101000000");
   prRun.evidence = {}; store.save(prRun);
-  const pr = { action: "create", repositoryId: "demo", project: "Payments", sourceRefName: "refs/heads/ticket/70-x", targetRefName: "refs/heads/main", isDraft: true, workItems: "70", labels: ["payout-code"] };
+  const pr = { action: "create", repositoryId: "demo", project: "Payments", sourceRefName: "refs/heads/ticket/70-x", targetRefName: "refs/heads/main", isDraft: true, labels: ["payout-code"] };
   assert.equal(checkAdoGate(ado("repo_pull_request_write"), pr, s, gateRuns(store)), null);
-  assert.match(checkAdoGate(ado("repo_pull_request_write"), { ...pr, workItems: "70 9001" }, s, gateRuns(store)), /only the run's ticket/);
+  assert.match(checkAdoGate(ado("repo_pull_request_write"), { ...pr, workItems: "70 9001" }, s, gateRuns(store)), /without workItems/);
   assert.match(checkAdoGate(ado("repo_pull_request_write"), { ...pr, forkSourceRepositoryId: "f1" }, s, gateRuns(store)), /forks/);
   assert.match(checkAdoGate(ado("repo_pull_request_write"), { ...pr, targetRefName: "refs/heads/release" }, s, gateRuns(store)), /default branch/);
   // a PR fix never works on a protected/default branch
@@ -279,9 +282,6 @@ test("clarifier research: required before planning; the plugin decides what is r
   call("run_update", { runId: id, repo: { name: "demo" } });
   assert.throws(() => call("run_update", { runId: id, to: "planning" }), /clarifier/, "no planning without research");
   assert.throws(() => call("research_record", { runId: id, summary: "x", questions: [], recommendation: "Proceed" }), /exactly one of/);
-  // too many questions would be asked: merge them or decide the minor ones
-  const many = (n) => Array.from({ length: n }, (_, i) => ({ question: `Critical ${i}?`, answer: "x", confidence: "low", evidence: [], critical: true }));
-  assert.throws(() => call("research_record", { runId: id, summary: "x", questions: many(4), recommendation: "ask_author" }), /at most 3/);
   const out = call("research_record", {
     runId: id, summary: "show a greeting page", recommendation: "proceed",
     repository: { name: "demo", confidence: "high", why: "repo: tag" },
@@ -299,28 +299,29 @@ test("clarifier research: required before planning; the plugin decides what is r
     ],
     missing: ["acceptance criteria", "repo tag", "", "x".repeat(200)],
   });
-  assert.deepEqual(out.questions.map((q) => q.decision), ["answered", "assumed", "asked", "assumed", "asked", "asked", "assumed", "assumed"], "the plugin decides; at most 8");
+  // "if in doubt, ask": only what evidence answers is decided; everything else is a question (at most 8)
+  assert.deepEqual(out.questions.map((q) => q.decision), ["answered", "asked", "asked", "asked", "asked", "asked", "asked", "asked"], "the plugin decides; at most 8");
   assert.equal(out.questions[2].critical, true, "money questions that are not clear are critical whatever the model says");
   assert.equal(out.recommendation, "ask_author");
-  assert.match(out.next, /ONLY[\s\S]*3 critical question\(s\)[\s\S]*ALWAYS 'Ask the ticket author'[\s\S]*Never ask about/);
-  assert.match(out.next, /settled/, "the repository is settled by the research with high confidence — no repository question");
-  assert.ok(out.show.some((l) => /^◐ assumed Greeting text\? → Hi i-payout!/.test(l)));
+  assert.match(out.next, /no Code location[\s\S]*Ask the ticket creator \(Recommended\)[\s\S]*@mention/, "the repository is never guessed: no Code location → a question");
+  assert.equal(out.repositories.question.includes("a proposal only"), true, "the research's repository is only a proposal");
+  assert.ok(out.show.some((l) => /^\? ask Greeting text\? → Hi i-payout!/.test(l)));
   assert.deepEqual(out.missing.slice(0, 2), ["acceptance criteria", "repo tag"], "gaps in the ticket format are kept (short)");
   assert.equal(out.missing[2].length, 60);
   assert.match(out.format, /lacks: acceptance criteria, repo tag/);
   call("run_update", { runId: id, to: "planning" });
   assert.throws(() => call("research_record", { runId: id, summary: "x", questions: [], recommendation: "proceed" }), /before planning/);
-  // the plan approval prompt lists what Claude assumed; an answer the user gave replaces the assumption
+  // ask mode assumes nothing; a repository a person named (not the ticket's Code location) is shown with a warning
   call("run_update", { runId: id, plan: { summary: "hi page", acceptanceCriteria: ["The page shows Hi"], clarifications: [{ question: "Dark mode?", answer: "yes", by: "dev" }], changes: ["web/index.html"], checks: [] }, to: "awaiting_plan_approval" });
   call("critique_record", { runId: id, stage: "plan", verdict: "pass", summary: "ok" });
   const ask = gate(fac("run_approve"), { runId: id, gate: "plan", summary: "x" }).ask;
-  assert.match(ask, /Assumed by Claude, not asked \(Deny to change\): Greeting text\? → Hi i-payout!; Footer\? → keep; Logo\? → keep/);
-  assert.doesNotMatch(ask, /Dark mode/);
+  assert.doesNotMatch(ask, /Assumed by Claude/);
+  assert.match(ask, /^⚠ Not in the ticket's Code location: Payments\/demo \(named by the user\)/);
   const run = store.get(id);
   const md = renderLedger(ledgerEntry(run, []));
   assert.match(md, /## Researched before asking \(clarifier\)\n- Ticket format: missing acceptance criteria, repo tag, x{60}\n- Which URL\? → proposed \*\*\/hi\*\* \(high; answered from evidence\) — evidence: ticket: 'at \/hi'/);
   assert.match(md, /Which fee is shown\? → proposed \*\*2%\*\* \(medium; asked \(critical\)\)/);
-  assert.match(md, /Greeting text\? → proposed \*\*Hi i-payout!\*\* \(high; assumed by Claude, not asked\)/);
+  assert.match(md, /Greeting text\? → proposed \*\*Hi i-payout!\*\* \(high; asked \(not clear from the code or the ticket\)\)/);
   assert.match(md, /\| [^|]+ \| clarifier \| research: ask_author \|/);
 });
 
@@ -328,11 +329,11 @@ test("work mode: ask (default) or deduce — at most 2 questions, automatic plan
   const { workMode } = await import("../scripts/lib/mode.mjs");
   const { checkDataDir, touchesRecords } = await import("../scripts/guard.mjs");
   assert.equal(call("session_get", {}).workMode, "ask", "default");
-  assert.match(call("status", {}).workMode, /^ask — only critical questions/);
+  assert.match(call("status", {}).workMode, /^ask — Claude answers what the code shows and asks about everything else/);
   // the option alone: deduce, or the legacy auto (no clicks, questions as in ask); a stored choice wins
   const empty = join(tmp, "no-choice");
   assert.deepEqual([workMode(empty, "deduce").mode, workMode(empty, "deduce").autoApprove], ["deduce", true]);
-  assert.deepEqual([workMode(empty, "auto").mode, workMode(empty, "auto").autoApprove, workMode(empty, "auto").maxQuestions], ["ask", true, 3]);
+  assert.deepEqual([workMode(empty, "auto").mode, workMode(empty, "auto").autoApprove, workMode(empty, "auto").maxQuestions], ["ask", true, 8]);
   assert.deepEqual([workMode(empty, "${user_config.approval_mode}").mode, workMode(empty, "").autoApprove], ["ask", false]);
   // switching: to deduce only with the user's own click; back to ask without one
   assert.match(gate(fac("mode_set"), { mode: "deduce" }).ask, /WORK MODE → deduce[\s\S]*Payout code[\s\S]*still need your click/);
@@ -360,13 +361,14 @@ test("work mode: ask (default) or deduce — at most 2 questions, automatic plan
     });
     assert.deepEqual(out.questions.map((x) => x.decision), ["deduced", "asked", "asked", "deduced", "assumed"], "≤ 2 asked: the ones without an answer first");
     assert.equal(out.mode, "deduce");
-    assert.match(out.next, /settled/, "deduce: a medium-confidence repository is taken");
+    assert.match(out.next, /no Code location/, "deduce mode does not guess the repository either");
     assert.match(out.next, /Decided by Claude — please check/);
     assert.ok(out.show.some((l) => l.startsWith("◆ deduced Which fee is shown?")));
     const md = renderLedger(ledgerEntry(store.get(id), []));
     assert.match(md, /Which fee is shown\? → proposed \*\*x\*\* \(medium; deduced by Claude \(deduce mode\) — please check\)/);
     // approvals: no prompt for plan or delivery; payout code and a critic-block override still ask
-    call("run_update", { runId: id, repo: { name: "demo" }, to: "planning" });
+    hook(ado("wit_work_item"), { action: "get", id: 97, project: "Payments" }, text(wi(97, "To Do", { "System.Description": "Code location: Payments / demo" })));
+    call("run_update", { runId: id, repos: [{ name: "demo", project: "Payments", source: "ticket" }], to: "planning" });
     call("run_update", { runId: id, plan: { summary: "fees", acceptanceCriteria: ["fee shown"], changes: ["web/fee.html"], checks: [] }, to: "awaiting_plan_approval" });
     call("critique_record", { runId: id, stage: "plan", verdict: "block", summary: "guessed payout amount" });
     assert.match(gate(fac("run_approve"), { runId: id, gate: "plan", summary: "x", overrideBlock: true }).ask, /overrides it/);

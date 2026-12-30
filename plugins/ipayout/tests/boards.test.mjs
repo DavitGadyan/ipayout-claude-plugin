@@ -79,12 +79,21 @@ test("plan: a column with the wanted name gets the mapping; a taken name or an i
 test("targets: the board decides the state for start, PR and done — more columns and states are followed", () => {
   const ipayout = [OPEN_DONE[0], col("c2", "Doing", "Issue", "Development"), col("c3", "PR", "Issue", "Code Review"), OPEN_DONE[1]];
   assert.deepEqual(boardTargets({ columns: ipayout, statesByType: { Issue: ISSUE } }).Issue, {
-    active: { state: "Development", column: "Doing" }, review: { state: "Code Review", column: "PR" }, done: { state: "Done", column: "Done" },
+    incoming: { state: "Open", column: "Open" }, active: { state: "Development", column: "Doing" }, review: { state: "Code Review", column: "PR" }, done: { state: "Done", column: "Done" },
   });
-  // more columns: the first in-progress column starts the work, the column named like review/PR takes the PR
+  // more columns: the first in-progress column starts the work; which later column means "PR opened" is NOT guessed
+  // (Code Review or QA?) — the user is asked once, or the plugin option names it
   const more = [OPEN_DONE[0], col("c2", "Dev", "Issue", "Development"), col("c3", "QA", "Issue", "QA Testing"), col("c4", "Code Review", "Issue", "Code Review"), OPEN_DONE[1]];
   const t = boardTargets({ columns: more, statesByType: { Issue: ISSUE } }).Issue;
-  assert.deepEqual([t.active, t.review], [{ state: "Development", column: "Dev" }, { state: "Code Review", column: "Code Review" }]);
+  assert.deepEqual([t.active, t.review, t.reviewCandidates], [{ state: "Development", column: "Dev" }, null, ["QA", "Code Review"]]);
+  const chosen = boardTargets({ columns: more, statesByType: { Issue: ISSUE }, policy: { board: { columns: { review: "QA", reviewExplicit: true } } } }).Issue;
+  assert.deepEqual(chosen.review, { state: "QA Testing", column: "QA" }, "the configured PR column (e.g. DEV Testing), not the one named like review");
+  const missing = boardTargets({ columns: more, statesByType: { Issue: ISSUE }, policy: { board: { columns: { review: "DEV Testing", reviewExplicit: true } } } }).Issue;
+  assert.equal(missing.review, null);
+  assert.match(missing.problem, /"DEV Testing" is not on this board/);
+  // one column after the work column: that is the PR column
+  const one = [OPEN_DONE[0], col("c2", "Development", "Issue", "Development"), col("c3", "Review", "Issue", "Code Review"), OPEN_DONE[1]];
+  assert.deepEqual(boardTargets({ columns: one, statesByType: { Issue: ISSUE } }).Issue.review, { state: "Code Review", column: "Review" });
   // a board whose Doing column shows another state: Claude follows the board
   const qaDoing = [OPEN_DONE[0], col("c2", "Doing", "Issue", "QA Testing"), OPEN_DONE[1]];
   assert.deepEqual(boardTargets({ columns: qaDoing, statesByType: { Issue: ISSUE } }).Issue.active, { state: "QA Testing", column: "Doing" });
@@ -159,7 +168,7 @@ test("wrapper: the server's own tools are configured unchanged; the board tools 
   const names = [];
   const server = { tool: (n) => names.push(n) };
   configure(server, 1, async () => ({}), 3, new Set(["core", "work"]));
-  assert.deepEqual([calls, names], [[5], ["work_board_columns", "work_board_columns_write"]]);
+  assert.deepEqual([calls, names], [[5], ["core_whoami", "work_board_columns", "work_board_columns_write"]]);
   const none = [];
   withBoardTools(() => {}, chain)({ tool: (n) => none.push(n) }, 1, 2, 3, new Set(["core"]));
   withBoardTools(() => {}, null)({ tool: (n) => none.push(n) }, 1, 2, 3, new Set(["work"]));
@@ -182,7 +191,7 @@ test("hook process: the server's ./tools.js is wrapped (also through its import 
   const run = (args) => spawnSync(process.execPath, args, { encoding: "utf8", cwd: root });
   const r = run([`--import=${broker}`, `--import=${hook}`, join(dist, "index.js")]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /^TOOLS server_tool,work_board_columns,work_board_columns_write$/m);
+  assert.match(r.stdout, /^TOOLS server_tool,core_whoami,work_board_columns,work_board_columns_write$/m);
   const other = run([`--import=${hook}`, join(root, "other.mjs")]);
   assert.match(other.stdout, /^OTHER server_tool$/m, "another importer of tools.js is not changed");
   assert.match(run([join(dist, "index.js")]).stdout, /^TOOLS server_tool$/m, "without the hook: the server as it is");
@@ -201,7 +210,7 @@ test("guard + hook: only the plan from Azure DevOps' answer, for this project, w
   assert.match(gate({ ...args, hash: "aaaaaaaaaaaaaaaa" }), /plan the board columns first/);
   const plan = { kind: "ipayout-columns-plan", ...args, board: { id: "b1", name: "Issues" }, hash: "aaaaaaaaaaaaaaaa", changes: [{ kind: "add", column: "Doing", mappings: { Issue: "Development" } }], problems: [], before: "Open (Issue: Open) | Done (Issue: Done)", after: "Open (Issue: Open) | Doing (Issue: Development) | Done (Issue: Done)" };
   hook("work_board_columns", { action: "plan", ...args }, [{ type: "text", text: JSON.stringify({ ...plan, project: "Other" }) }]);
-  assert.equal(session().pendingColumns, undefined, "a plan for another project is ignored");
+  assert.ok(!session().pendingColumns, "a plan for another project is ignored");
   hook("work_board_columns", { action: "plan", ...args }, [{ type: "text", text: JSON.stringify(plan) }]);
   hook("work_board_columns", { action: "targets", ...args }, [{ type: "text", text: JSON.stringify({ kind: "ipayout-board-targets", ...args, board: { name: "Issues" }, targets: { Issue: { active: { state: "Development", column: "Doing" } } } }) }]);
   assert.equal(session().boardTargets.targets.Issue.active.column, "Doing", "the board's stages are kept for the session");
@@ -209,7 +218,7 @@ test("guard + hook: only the plan from Azure DevOps' answer, for this project, w
   assert.match(ask, /BOARD COLUMNS in Payments — team Payments Team, board Issues:\nNow: {3}Open \(Issue: Open\) \| Done[\s\S]*new column "Doing": Issue → Development[\s\S]*Every existing column stays/);
   assert.match(gate({ ...args, hash: "bbbbbbbbbbbbbbbb" }), /plan the board columns first/);
   assert.match(gate({ ...args, team: "Other Team", hash: plan.hash }), /another team or board/);
-  assert.match(gate({ ...args, project: "Other", hash: plan.hash }), /limited to project "Payments"/);
+  assert.match(gate({ ...args, project: "Other", hash: plan.hash }), /only in the board project "Payments"/);
   const later = Date.now() + 11 * 60_000;
   assert.match(String(confirmColumns({ ...args, hash: plan.hash }, session(), later)), /older than 10 minutes/);
   // the result: audited, the plan used up; a refusal is explained
@@ -242,22 +251,32 @@ function listTools(extraEnv = {}) {
         send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
       }
       const line = out.split("\n").find((l) => l.includes('"id":2'));
-      if (line) { clearTimeout(timer); resolve(JSON.parse(line).result.tools.map((x) => x.name)); }
+      if (line) { clearTimeout(timer); resolve(JSON.parse(line).result.tools); }
     });
     send({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ci", version: "1" } } });
   }).finally(() => { child.removeAllListeners("exit"); child.kill(); });
 }
 
 test("live (CI): Microsoft's real server, started by the plugin's launcher, lists its tools and the board tools", { skip: process.env.CI !== "true" && process.env.IPAYOUT_LIVE_SERVER_TEST !== "1", timeout: 330_000 }, async (t) => {
-  let names;
+  let tools;
   try {
-    names = await listTools();
+    tools = await listTools();
   } catch (e) {
     // only a failure the plugin causes counts: does the server start here without the board tools?
     let plain = null;
     try { plain = await listTools({ IPAYOUT_ADO_BOARDS: "off" }); } catch (e2) { return t.skip(`Microsoft's server does not start on this machine at all (${String(e2.message).slice(0, 200)})`); }
     assert.fail(`the server starts without the board tools (${plain.length} tools) but not with them: ${e.message}`);
   }
-  for (const n of ["wit_work_item", "repo_file", "core_list_projects", "work_board_columns", "work_board_columns_write"]) assert.ok(names.includes(n), `${n} in ${names.join(",")}`);
+  const names = tools.map((x) => x.name);
+  for (const n of ["wit_work_item", "repo_file", "core_list_projects", "work_board_columns", "work_board_columns_write", "core_whoami"]) assert.ok(names.includes(n), `${n} in ${names.join(",")}`);
   assert.ok(names.length >= 30, `all tools: ${names.length}`);
+  // the guard's allow-list knows every tool and action of the pinned server: a version bump forces a review
+  const { classifyAdo } = await import("../scripts/lib/ado-tools.mjs");
+  const unknown = [];
+  for (const t of tools) {
+    const a = t.inputSchema?.properties?.action;
+    const actions = a?.enum || (a?.const ? [a.const] : [undefined]);
+    for (const act of actions) if (classifyAdo(t.name, act) === "unknown") unknown.push(`${t.name}${act ? ` ${act}` : ""}`);
+  }
+  assert.deepEqual(unknown, [], "classify these in scripts/lib/ado-tools.mjs (read / write / never)");
 });

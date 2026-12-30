@@ -77,6 +77,11 @@ export function checkTriageUpdate(input, session, policy = {}, now = Date.now())
   const target = session.types?.[lc(c.type)]?.states?.find((s) => s.name === c.to);
   if (!target) return `"${c.to}" is not a known state of ${c.type} — read the type first (wit_work_item get_type)`;
   if (!categoriesOf(policy).includes(target.category)) return `moving #${id} to "${c.to}" (${target.category}) is a human action`;
+  // on a board the plugin knows, triage stays in Claude's own columns (incoming, work, PR); later columns are people's
+  const bt = Object.entries(session.boardTargets?.targets || {}).find(([k]) => lc(k) === lc(c.type))?.[1];
+  if (bt && ![bt.incoming?.state, bt.active?.state, bt.review?.state].filter(Boolean).map(lc).includes(lc(c.to))) {
+    return `#${id}: triage moves tickets only between "${[bt.incoming?.state, bt.active?.state, bt.review?.state].filter(Boolean).join("\", \"")}" — "${c.to}" is moved by people`;
+  }
   const ops = Array.isArray(input.updates) ? input.updates : [];
   let revTests = 0;
   let stateSets = 0;
@@ -109,15 +114,20 @@ export const RUN_FIELDS = ["/fields/system.state", "/fields/system.tags", "/fiel
 
 /**
  * Guard rule for `wit_work_item_write` update of the ticket of an active run. The ticket must have been read from the
- * session project (Azure DevOps ids are organization-wide, and the update call ignores `project`); only state, tags
- * and assignment change; never to a Completed or Removed state (Done/Closed/Removed stay human).
+ * session (board) project (Azure DevOps ids are organization-wide, and the update call ignores `project`); only state,
+ * tags and assignment change. The state moves only along the board, and only at its step:
+ *   incoming (e.g. Open) → active (e.g. Development): after the user approved the plan;
+ *   incoming/active → review (the PR column, e.g. a "Testing" column): when every PR of the ticket is open and linked.
+ * Nothing else — no later column (people move those), never back, never Done/Removed — and only with a JSON Patch
+ * `test` of the state (or revision) as last read, so a move a person made on the board meanwhile is never overwritten.
  */
-export function checkRunUpdate(input, session, { release = false } = {}) {
+export function checkRunUpdate(input, session, { release = false, run = null, allPrsOpen = false } = {}) {
   const id = Number(input.id);
   const seen = session?.seen?.[String(id)];
   if (!seen) return `#${id} was not read from ${session?.project} in this session — read it first (wit_work_item get, with project)`;
   const ops = Array.isArray(input.updates) ? input.updates : [];
   if (!ops.length) return "send the change as updates (JSON Patch)";
+  const tests = ops.filter((o) => lc(o?.op) === "test");
   for (const o of ops) {
     const op = lc(o?.op || "add");
     const path = lc(o?.path);
@@ -132,6 +142,25 @@ export function checkRunUpdate(input, session, { release = false } = {}) {
       const state = type.states.find((st) => st.name === o.value);
       if (!state) return `"${o.value}" is not a state of ${seen.type}`;
       if (state.category === "Completed" || state.category === "Removed") return `moving #${id} to "${o.value}" (${state.category}) is a human action`;
+      const t = Object.entries(session.boardTargets?.targets || {}).find(([k]) => lc(k) === lc(seen.type))?.[1];
+      if (!t) return `read the board first (ado work_board_columns action targets for the ${session.project} board) — a ticket moves only along its board`;
+      if (lc(o.value) === lc(seen.state)) continue; // no move
+      const guarded = tests.some((x) => (lc(x?.path) === "/fields/system.state" && x.value === seen.state) || (lc(x?.path) === "/rev" && Number(x.value) === Number(seen.rev)));
+      if (!guarded) return `add {"op":"test","path":"/fields/System.State","value":"${seen.state}"} first — the state as last read, so a move a person made on the board meanwhile is not overwritten`;
+      const from = lc(seen.state);
+      const isIncoming = from === lc(t.incoming?.state);
+      if (t.active && lc(o.value) === lc(t.active.state)) {
+        if (!run?.approvals?.plan) return `#${id} moves to "${o.value}" only after the user approved the plan`;
+        if (!isIncoming) return `#${id} is in "${seen.state}" — it moves to "${o.value}" only from "${t.incoming?.state || "the first column"}" (never back)`;
+        continue;
+      }
+      if (t.review && lc(o.value) === lc(t.review.state)) {
+        if (!allPrsOpen) return `#${id} moves to "${o.value}" only when every pull request of the ticket is open and linked to it`;
+        if (!isIncoming && from !== lc(t.active?.state)) return `#${id} is in "${seen.state}" — it moves to "${o.value}" only from "${t.active?.state || "the work column"}" (never back)`;
+        continue;
+      }
+      const steps = [t.active?.state, t.review?.state].filter(Boolean).map((x) => `"${x}"`).join(" and ");
+      return `Claude moves #${id} only to ${steps || "the board's work and PR columns"} — "${o.value}" is moved by people`;
     }
   }
   return null;
@@ -191,7 +220,7 @@ function renderSections(sections, format) {
 }
 
 /** Build the exact fields of a new work item from the user's draft. Throws with a message for Claude/the user. */
-export function buildDraftFields(a, { project, user, repo, policy = {} }) {
+export function buildDraftFields(a, { project, user, repo, codeLocation, policy = {} }) {
   const types = policy?.new_ticket?.work_item_types || DEFAULT_NEW_TYPES;
   const type = types.find((t) => lc(t) === lc(a.workItemType));
   if (!type) throw new Error(`work item type "${a.workItemType}" cannot be created by Claude (allowed: ${types.join(", ")})`);
@@ -210,7 +239,9 @@ export function buildDraftFields(a, { project, user, repo, policy = {} }) {
   const outOfScope = list(a.outOfScope, "outOfScope", 10);
   const notes = typeof a.notes === "string" && a.notes.trim() ? text(a.notes, "notes", 8000, "") : null;
   const criteria = checkCriteria(a.acceptanceCriteria);
-  if (!repo) throw new Error("repo: one of this session's repositories is required (it becomes the repo: tag)");
+  const where = (Array.isArray(codeLocation) && codeLocation.length ? codeLocation : repo ? [{ project, repository: repo }] : [])
+    .map((c) => `${flat(c.project)} / ${flat(c.repository)}`);
+  if (!where.length) throw new Error("codeLocation: the project and repository of every repository to change is required (it becomes the Code location section)");
   const format = a.format === "Html" ? "Html" : "Markdown";
   const descField = a.descriptionField === "Microsoft.VSTS.TCM.ReproSteps" ? "Microsoft.VSTS.TCM.ReproSteps" : "System.Description";
   const accField = a.acceptanceField === null ? null : "Microsoft.VSTS.Common.AcceptanceCriteria";
@@ -224,6 +255,7 @@ export function buildDraftFields(a, { project, user, repo, policy = {} }) {
   }
   if (inScope.length) sections.push(["In scope", { items: inScope }]);
   if (outOfScope.length) sections.push(["Out of scope", { items: outOfScope }]);
+  sections.push(["Code location", { items: where }]);
   if (notes) sections.push(["Notes", notes]);
   const criteriaList = { items: criteria, ordered: true };
   if (!accField) sections.push(["Acceptance criteria", criteriaList]);
@@ -239,7 +271,6 @@ export function buildDraftFields(a, { project, user, repo, policy = {} }) {
     { name: "System.Title", value: a.title.trim() },
     { name: descField, value: description, format },
     ...(accField ? [{ name: accField, value: criteriaText, format }] : []),
-    { name: "System.Tags", value: `repo:${repo}` },
   ];
   const who = a.assignee || {};
   if (who.kind === "me") {

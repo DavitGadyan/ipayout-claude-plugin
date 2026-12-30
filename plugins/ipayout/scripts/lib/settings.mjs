@@ -1,6 +1,6 @@
 // Effective settings = neutral team policy (config.json) + plugin options (organization). No credentials.
 // Plugin options that were never saved arrive empty or as a literal "${user_config.x}" — both mean "unset".
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,14 +16,39 @@ export function loadConfig() {
   return JSON.parse(readFileSync(join(PLUGIN_ROOT, "config.json"), "utf8"));
 }
 
+/**
+ * The organization option as people type it: "contoso", but also "https://dev.azure.com/contoso/Payments",
+ * "dev.azure.com/contoso", "contoso.visualstudio.com" or with slashes. Returns {org, raw, corrected, problem}: the
+ * plain name when it can be read without guessing; `problem` otherwise (org null). Azure DevOps organization names
+ * are letters, digits and hyphens (no hyphen at either end), at most 50 characters. The value also reaches a
+ * Windows command line (lib/../ado-mcp.mjs), so nothing else gets through.
+ */
+export function normalizeOrg(value) {
+  const raw = clean(value);
+  if (!raw) return { org: null, raw: "", corrected: false, problem: null };
+  let v = raw.replace(/^["']|["']$/g, "").trim();
+  const url = v.match(/^(?:https?:\/\/)?(?:[\w-]+@)?dev\.azure\.com\/([^/?#\s]+)/i) || v.match(/^(?:https?:\/\/)?([^./?#\s]+)\.visualstudio\.com(?:[/?#:]|$)/i);
+  if (url) v = decodeURIComponentSafe(url[1]);
+  v = v.replace(/^\/+|\/+$/g, "");
+  if (!/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,48}[A-Za-z0-9])?$/.test(v)) return { org: null, raw, corrected: false, problem: "not an organization name" };
+  return { org: v, raw, corrected: v !== raw, problem: null };
+}
+function decodeURIComponentSafe(s) { try { return decodeURIComponent(s); } catch { return s; } }
+
 export function loadSettings(env = process.env) {
   const config = loadConfig();
   const opt = (name) => clean(env[`IPAYOUT_${name}`]) || clean(env[`CLAUDE_PLUGIN_OPTION_${name}`]);
+  // EVAL_IPAYOUT_ADO_ORG: `claude plugin eval` runs pass settings only as EVAL_* variables (evals/README.md)
+  const orgOption = normalizeOrg(opt("ADO_ORG") || clean(env.EVAL_IPAYOUT_ADO_ORG));
   return {
     config,
-    org: opt("ADO_ORG") || null,
+    org: orgOption.org,
+    orgOption,
+    // the project that holds the tickets (its board), and the columns Claude moves a ticket to — plugin options;
+    // empty = the user picks the project in /ipayout:start and the board decides (asked once when not obvious)
+    board: { project: opt("BOARD_PROJECT") || null, workColumn: opt("BOARD_WORK_COLUMN") || null, prColumn: opt("BOARD_PR_COLUMN") || null },
     // the work mode (ask | deduce, auto approvals) is read at each use from lib/mode.mjs: /ipayout:mode can change it
-    workspaceRoot: workspaceRoot(env, config, opt("ADO_ORG") || "default"),
+    workspaceRoot: workspaceRoot(env, config, orgOption.org || "default"),
     dataDir: clean(env.IPAYOUT_DATA_DIR) || join(homedir(), ".ipayout"),
   };
 }
@@ -61,4 +86,39 @@ export function scratchRoot(s, { win = process.platform === "win32" } = {}) {
 export function publicSettings(s) {
   const { config, ...rest } = s;
   return { ...rest, policy: config };
+}
+
+// ---------------------------------------------------------------- the ticket board's columns
+const boardKey = (org, project) => `${String(org || "").toLowerCase()}|${String(project || "").toLowerCase()}`;
+const prefsFile = (dataDir) => join(dataDir, "prefs", "board.json");
+
+/** The user's own choice of the PR column for a board project (asked once in /ipayout:start; factory board_choice_set). */
+export function readBoardChoice(dataDir, org, project) {
+  try { return JSON.parse(readFileSync(prefsFile(dataDir), "utf8"))[boardKey(org, project)] || null; } catch { return null; }
+}
+export function writeBoardChoice(dataDir, org, project, choice) {
+  let all = {};
+  try { all = JSON.parse(readFileSync(prefsFile(dataDir), "utf8")) || {}; } catch { all = {}; }
+  all[boardKey(org, project)] = { ...choice, at: new Date().toISOString() };
+  mkdirSync(join(dataDir, "prefs"), { recursive: true });
+  const tmp = `${prefsFile(dataDir)}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(all, null, 2), { mode: 0o600 });
+  renameSync(tmp, prefsFile(dataDir));
+  return all[boardKey(org, project)];
+}
+
+/**
+ * The policy the board targets are computed with: config.json + the plugin options (board_work_column,
+ * board_pr_column) + the user's stored choice for this board project. `reviewExplicit` = the PR column was named by
+ * an option or the user, so a board without it is reported instead of guessed.
+ */
+export function boardPolicy(settings, project) {
+  const config = settings.config || {};
+  const choice = settings.dataDir ? readBoardChoice(settings.dataDir, settings.org, project) : null;
+  const review = settings.board?.prColumn || choice?.review || null;
+  const active = settings.board?.workColumn || choice?.active || null;
+  return {
+    ...config,
+    board: { ...(config.board || {}), columns: { ...(config.board?.columns || {}), ...(active ? { active } : {}), ...(review ? { review, reviewExplicit: true } : {}) } },
+  };
 }

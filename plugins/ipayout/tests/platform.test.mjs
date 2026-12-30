@@ -113,7 +113,7 @@ test("prerequisite problems come with a fix the user can act on", async () => {
   const { explain, checkPrereqs } = await import("../scripts/lib/prereqs.mjs");
   assert.match(explain("npm ERR! code ENOTFOUND registry.npmjs.org"), /proxy/);
   assert.match(explain("npm ERR! code SELF_SIGNED_CERT_IN_CHAIN"), /NODE_EXTRA_CA_CERTS/);
-  assert.match(explain("AADSTS65001: The user or administrator has not consented"), /administrator/);
+  assert.match(explain("AADSTS65001: The user or administrator has not consented"), /admin/);
   assert.match(explain("TF400813: The user is not authorized"), /organization/);
   assert.match(explain("'npx' is not recognized as an internal or external command"), /Node\.js/);
   assert.equal(explain("all good"), null);
@@ -178,7 +178,7 @@ test("delivery: a large reviewed file reaches Claude Code whole (5.6.3 cut the h
 
 test("delivery fails closed: links, secrets, other repositories and internal errors are blocked (exit 2)", (t) => {
   const d = deliveringRun({ "a.txt": "reviewed\n", "key.txt": secrets.opensshKey });
-  assert.match(d.write("/a.txt", { repositoryId: "other-repo" }).stderr, /only to the run's repository "demo"/);
+  assert.match(d.write("/a.txt", { repositoryId: "other-repo" }).stderr, /to its own repository/);
   assert.equal(d.write("/a.txt").status, 0, "the reviewed file in the right repository goes through");
   assert.match(d.write("/key.txt").stderr, /private key/, "a secret is never delivered");
   const outside = join(d.base, "outside.txt");

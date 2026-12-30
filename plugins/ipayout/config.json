@@ -17,20 +17,27 @@
       "InProgress",
       "Resolved"
     ],
-    "require_repo_tag": true,
-    "_note": "Offered: items assigned to the signed-in user, then unassigned ones, in any not-done state (also items not shown on the board); Proposed-category items recommended first; taking an item in a later state is confirmed and keeps its state."
+    "_note": "Offered: tickets in the board's first column (e.g. Open) of the ticket board project — the signed-in user's first, then unassigned ones. Each ticket names its code in a 'Code location' section (Project / Repository per line); without it Claude asks the ticket creator."
   },
   "states": {
     "active": "auto",
     "review": "auto",
-    "_note": "auto = the team board decides (work_board_columns targets): active = the Doing column (else the first in-progress column), review = the PR column (else a column named like review), done = the last column — without a board column: the first InProgress / first Resolved state (else a state named like review). Or a state name, or {\"<type>\": \"<state>\", \"*\": \"<state>\"}."
+    "_note": "auto = the team board decides (work_board_columns targets): incoming = the first column (Claude takes tickets only from there), active = the work column (plugin option board_work_column, else 'Doing', else the first in-progress column), review = the PR column (plugin option board_pr_column or the user's one-time choice, else 'PR'). Claude never moves a ticket further. Or a state name, or {\"<type>\": \"<state>\", \"*\": \"<state>\"}."
   },
   "board": {
     "columns": {
       "active": "Doing",
       "review": "PR"
     },
-    "_note": "The board Claude needs: Open | Doing | PR | Done. /ipayout:board-setup adds a missing Doing or PR column (the names here), mapped to the start and review states; existing columns are never changed."
+    "_note": "Default column names when the plugin options are empty. /ipayout:board-setup adds a missing work or PR column, mapped to the start and review states; existing columns are never changed."
+  },
+  "multi_repo": {
+    "max_repos": 5,
+    "_note": "A ticket may change up to this many repositories (in any project): one plan and one delivery approval, one draft PR per repository."
+  },
+  "index": {
+    "max_age_days": 7,
+    "_note": "The repository index (/ipayout:index) is refreshed when older than this."
   },
   "review": {
     "max_fix_cycles": 3

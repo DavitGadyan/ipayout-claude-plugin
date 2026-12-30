@@ -4,7 +4,7 @@ ipayout turns an Azure Boards ticket into a tested, reviewed **draft pull reques
 and the delivery; a person always merges.
 
 It works the same on **Windows, macOS and Linux**, in the **Claude desktop app** (Code tab; Windows and macOS), in
-**Claude Code in a terminal** (all three), or in **VS Code** (all three). Use plugin version **5.7.0 or later**.
+**Claude Code in a terminal** (all three), or in **VS Code** (all three). This guide is for plugin version **6.0.0**.
 
 > A readable version with a table of contents and per-system tabs: open **[ipayout-guide.html](ipayout-guide.html)**
 > in a browser.
@@ -13,20 +13,20 @@ It works the same on **Windows, macOS and Linux**, in the **Claude desktop app**
 
 | | Needed? | Notes |
 |---|---|---|
-| Claude (desktop app, terminal or VS Code) | Yes | Claude Code 2.1.119 or later (keep it updated). The desktop app exists for Windows and macOS; on Linux use the terminal or VS Code. |
+| Claude (desktop app, terminal or VS Code) | Yes | Claude Code 2.1.275 or later (keep it updated; the plugin's settings need 2.1.271+). The desktop app exists for Windows and macOS; on Linux use the terminal or VS Code. |
 | Node.js 20 or later | Yes | Runs the plugin and Microsoft's Azure DevOps connection. |
 | Git | Yes | Used only on your computer. |
-| A web browser on the same computer | Yes | For the Microsoft sign-in. Remote (SSH) or desktop-less computers are not supported. |
-| Azure DevOps work account | Yes | Your company organization, connected to Microsoft Entra ID, with access to your project. |
+| Google Chrome or Microsoft Edge on the same computer | Yes | Or another Chromium browser (Brave, Arc, Vivaldi, Opera). Firefox and Safari are not supported. Remote (SSH) or desktop-less computers are not supported. |
+| Azure DevOps work account | Yes | Your company organization, connected to Microsoft Entra ID, with access to the ticket board project and the code repositories. |
 | Administrator rights | Only to install Node.js and Git | Or ask IT. |
 | Access token (PAT), git sign-in | No | You sign in with your work account in the browser. |
-| Claude in Chrome extension | No (optional) | ipayout does not use it. |
+| **Claude browser extension** ("Claude in Chrome") | **Yes** | ipayout reads your projects, repositories and board in your browser, where you are already signed in to Azure DevOps. Needs a Claude Pro, Max, Team or Enterprise login (not an API key). Step 5 below. |
 
 ## Install (once per computer, about 10 minutes)
 
 ### 1. Install Node.js and Git
 
-*Prefer not to type commands? Skip to step 3: `/ipayout:setup` (step 5) offers to install them on Windows and macOS
+*Prefer not to type commands? Skip to step 3: `/ipayout:setup` (step 6) offers to install them on Windows and macOS
 and shows the exact commands on Linux.*
 
 **Windows** — PowerShell (approve each Windows prompt):
@@ -74,39 +74,80 @@ Claude only finds newly installed programs after a full restart:
   /plugin install ipayout@ipayout-tools
   ```
 
-### 4. Enter the two settings
+### 4. Enter the settings
 
 When asked: **Azure DevOps organization** — the part after `dev.azure.com/` (your admin can tell you), and
-**Work mode** — keep `ask` (only critical questions, one click for the plan and one for the delivery; `deduce` =
-fully automatic — you can switch any time with `/ipayout:mode`). Leave **Microsoft Entra tenant** empty unless the sign-in later picks the wrong
-company (guests, people in several tenants): then enter the tenant your admin gives you. Then restart Claude again
-(step 2).
+**Work mode** — keep `ask` (if in doubt, Claude asks; one click for the plan and one for the delivery; `deduce` =
+Claude decides most points itself — you can switch any time with `/ipayout:mode`).
+
+Optional — fill these only if your admin gives you the values:
+
+| Setting | What it is | Empty means |
+|---|---|---|
+| **Ticket board project** | The project whose board holds the tickets (the code can be in other projects) | You pick it in `/ipayout:start` |
+| **PR column** | The column a ticket moves to when its pull requests are open (e.g. *DEV Testing*) | A column named *PR*; else Claude asks once and remembers |
+| **Work column** | The column a ticket moves to after you approve the plan (e.g. *Development*) | The board's first in-progress column |
+| **Microsoft Entra tenant** | Only if the sign-in picks the wrong company (guests, people in several tenants) | Your normal company |
+
+Then restart Claude again (step 2).
 To change them later: desktop app **Plugins → ipayout → Configure**; terminal `/plugin` → ipayout.
 
-### 5. Run `/ipayout:setup`
+### 5. Install the Claude browser extension (Chrome or Edge)
+
+ipayout reads Azure DevOps — your projects, repositories, the board and its tickets — **in your own browser**, where
+you are already signed in. Claude does this through the **Claude** browser extension. It only reads there; every
+change (claiming a ticket, the branch, the code, the pull request) goes through Microsoft's Azure DevOps connection
+with its own sign-in.
+
+1. Open **[Claude in the Chrome Web Store](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn)**
+   in the browser you use for Azure DevOps.
+   - **Microsoft Edge**: click **Allow extensions from other stores** → **Allow**, then **Get** → **Add extension**.
+   - **Google Chrome**: **Add to Chrome** → **Add extension**.
+   - Brave, Arc, Vivaldi: as Chrome. Opera: first install Opera's "Install Chrome Extensions" add-on.
+2. Pin it (puzzle-piece icon → pin **Claude**), click it and **sign in with the same Claude account** you use in
+   Claude Code.
+3. Connect it to Claude Code: type **`/chrome`**, choose your browser if asked, and turn on **Enabled by default**.
+   (VS Code: `/chrome` in the prompt box → **Enabled by default**. Terminal: or start with `claude --chrome`.)
+4. In that browser, open `https://dev.azure.com/<your organization>` once and sign in with your work account.
+
+Not possible here? Claude Code in **WSL** (use Claude Code for Windows), a login with an **API key** or through
+Bedrock / Google Cloud / Microsoft Foundry, or `/chrome` says *disabled by your organization's policy* (ask your
+admin). ipayout then reads through the Microsoft sign-in instead — slower, one more sign-in.
+
+### 6. Run `/ipayout:setup`
 
 It checks everything and fixes what it can: Node.js and Git, the organization setting, Microsoft's Azure DevOps MCP
-server (downloads it), your Microsoft sign-in, your projects and repositories, and the board. It ends with **Ready**,
-or with the one thing to do next.
+server (downloads it), your Microsoft sign-in, the **browser extension** (it reads Azure DevOps in your browser once
+to prove it works), your projects and repositories, and the board. It ends with **Ready**, or with the one thing to
+do next.
 
 ## Every session
 
 1. Type **`/ipayout:start`**.
-2. A **Microsoft sign-in** opens in your browser — sign in with your work account. Being signed in to Azure DevOps
-   in your browser is not enough; this sign-in is for Claude, lasts for this session only and ends when you close it.
-3. Pick your **project** (you only see projects you have access to).
-4. **Pick a ticket from the dropdown** that follows: the recommended ticket first, then two more and "New ticket" —
-   each with a short title of what it is about. One click starts the work. Or use the commands:
+2. Claude opens a tab with your Azure DevOps organization in your browser and reads your projects there — **no
+   sign-in**, because you are already signed in. The first time, the extension may ask to allow `dev.azure.com`:
+   allow it.
+3. Pick the **ticket board project** — the project whose board holds the tickets (you only see projects you have
+   access to). Skipped when your admin set the option *Ticket board project*.
+4. The first time, and when it is older than 7 days, Claude builds the **repository index**: all projects and
+   repositories you can access, with one line about each. It only reads; it stays on your computer.
+5. **Pick a ticket from the dropdown** that follows: tickets from the board's first column (e.g. *Open*), the
+   recommended one first, then two more and "New ticket" — each with a short title of what it is about. One click
+   starts the work. Or use the commands:
+6. When work on a ticket starts, a **Microsoft sign-in** opens in your browser once — sign in with your work account.
+   That is the connection Claude uses for changes (claim, branch, code, pull request); it lasts for this session only
+   and ends when you close it.
 
 | Command | What it does |
 |---|---|
 | `/ipayout:board` | Your tickets, unassigned ones (also Tasks and items the board hides) and what needs attention |
-| `/ipayout:ticket 123` | Takes ticket 123 to a draft pull request. Without a number: a dropdown, recommended ticket first, each with a short title |
-| `/ipayout:new <change>` | Creates a new work item in the ticket format below (Claude writes it, asks only critical values, you approve the draft with one click), then implements it |
-| `/ipayout:triage` | Suggests the right state for every open work item; after you approve, Claude sets them |
-| `/ipayout:board-setup` | Reads the team board and adds a missing **Doing** or **PR** column (one click; existing columns never change) |
+| `/ipayout:ticket 123` | Takes ticket 123 to a draft pull request per repository. Only tickets in the first column. Without a number: a dropdown, recommended ticket first, each with a short title |
+| `/ipayout:new <change>` | Creates a new work item in the ticket format below, with its Code location (Claude writes it, you approve the draft with one click), then implements it |
+| `/ipayout:triage` | Suggests the right state for open work items (only first, work and PR column); after you approve, Claude sets them |
+| `/ipayout:board-setup` | Reads the team board and adds a missing work or PR column (one click; existing columns never change) |
 | `/ipayout:pr-fix <repo> <pr>` | Handles review comments and a failed build on a pull request |
-| `/ipayout:mode [ask\|deduce]` | How much Claude asks: `ask` (default — only critical questions, one click each for plan and delivery) or `deduce` (fully automatic — at most 2 questions, approvals automatic) |
+| `/ipayout:index` | Builds the repository index again now: all projects and repositories you can access, one line about each (read-only) |
+| `/ipayout:mode [ask\|deduce]` | How much Claude asks: `ask` (default — if in doubt, Claude asks; one click each for plan and delivery) or `deduce` (Claude decides most points — at most 2 questions, approvals automatic) |
 | `/ipayout:runs` | Shows, resumes or cancels unfinished work |
 | `/ipayout:history` | Shows delivered tickets, by who asked for them |
 | `/ipayout:setup` | Checks and fixes this computer and your sign-in |
@@ -129,81 +170,113 @@ A ticket in this format can be started without questions. `/ipayout:new` always 
 | In scope / Out of scope | what is included and what is not | Out of scope: the old v1 API |
 | Notes | where (screen, API, file), examples, links — no customer data or secrets | `src/Fees/FeeCalculator.cs` |
 | **Acceptance criteria** | 1–10 checkable lines: "Given … when … then …" or an exact value or message | Given a fee of 1.005 USD, when the payout is calculated, then the fee is 1.01 USD |
-| Tag | `repo:<repository>` | `repo:payments-api` |
+| **Code location** | where the code is: one line per repository, `Project / Repository` (1–5) | `Payments / payments-api` |
 
 Vague criteria ("works", "is fixed", "faster") are refused. With `/ipayout:new`, Claude writes the criteria from
 your words and you accept them with the draft (one click). Money, fees, limits and rounding always with exact values
 — never guessed. Admins can add this format as an Azure
 Boards template (`/ipayout:admin`; text: `plugins/ipayout/templates/ticket-template.md`). A ticket that misses parts:
-the clarifier names them, fills minor gaps as assumptions, and asks only critical ones.
+the clarifier names them and asks the ticket creator. A Code location that is missing, unknown or ambiguous is never
+guessed: Claude asks.
 
 ## Your board
 
-Claude follows the team board — **Open → Doing → PR → Done**: work starts → the **Doing** column's state (e.g.
-Development); the pull request opens → the **PR** column's state (e.g. Code Review); a person merges → **Done**
-(keep "Complete associated work items after merging" checked). More columns and states are followed as they are. A
-board without Doing or PR: `/ipayout:board-setup` adds the column with one click (Team or Project Administrator);
-existing columns never change.
+Claude moves a ticket only through the first steps of the team board, then people take over. Example board:
+Open | Development | Code Review | DEV Testing | Waiting Deploy Test | QA Testing | Waiting Deploy PROD | Production |
+Production Testing Done.
+
+| When | The ticket moves to | Example |
+|---|---|---|
+| A person adds a ticket | the first column — Claude takes tickets only from here | *Open* |
+| You approve the plan | the **work column** (plugin option *Work column*, else the first in-progress column) | *Development* |
+| Every pull request is open and linked | the **PR column** (plugin option *PR column*, else a column named *PR*, else Claude asks once) | *DEV Testing* |
+| Later | people move it on — Claude never moves a ticket further, back or to Done | *QA Testing*, *Production* … |
+
+**When you complete a pull request,** untick **Complete associated work items** in Azure DevOps' merge dialog.
+Otherwise Azure DevOps moves the ticket to the last column. The plugin cannot change this.
+
+The pull requests live in the code's project (an Azure DevOps rule). You see and move the status only on the board
+ticket; its Development section shows all its pull requests. A board without a work or PR column:
+`/ipayout:board-setup` adds the column with one click (Team or Project Administrator); existing columns never change.
 
 ## What happens on a ticket
 
 1. Claude **claims the ticket at once** (assigned to you, tag `claude-active`), so nobody else starts it. A
-   **clarifier** agent then researches the ticket: the repository, the code it is about, and an answer to each open
-   question — from evidence, or for minor points a decision that the plan lists as an assumption (Deny at plan
-   approval to change it). You are asked only **critical** questions that stay unclear — money, security,
-   compliance, data, the wrong repository, an unclear purpose — at most 3, usually none. Each has **Ask the ticket
-   author**. If you choose it, Claude posts one comment that @mentions the
-   ticket's creator — **Azure DevOps emails them** — tags the ticket `needs-info` and waits. Claude tells you if the
-   address was not found (then nobody was emailed). The author answers in the ticket's Discussion; `/ipayout:board`
-   shows 💬, and `/ipayout:runs <run> resume` reads the answer and continues.
+   **clarifier** agent then reads the ticket, its **Code location** and the code. It answers only what the code and
+   the ticket show. **If in doubt, Claude asks** — about everything else, and always when the Code location is
+   missing, unknown or ambiguous (Claude never guesses a repository). You get one choice: **Ask the ticket creator**
+   (recommended) — Claude posts **all** questions in **one** comment that @mentions the ticket's creator — **Azure
+   DevOps emails them** — tags the ticket `needs-info` and waits; the ticket stays in the first column. Or **I answer
+   now**, if you know the answers. Claude tells you if the address was not found (then nobody was emailed). The
+   creator answers in the ticket's Discussion; `/ipayout:board` shows 💬, and `/ipayout:runs <run> resume` reads the
+   answer and continues. (In `deduce` mode Claude decides most points itself and asks at most 2 questions.)
 2. It writes a plan (and warns if other open pull requests change the same files); a **critic** challenges it;
-   **you approve with one click** in Claude Code's prompt.
-3. A ticket branch is created and the ticket moves to *in progress*.
-4. The code is copied into a temporary folder, changed, and the repository's checks are run.
+   **you approve with one click** in Claude Code's prompt — one click also for up to 5 repositories.
+3. A ticket branch is created in each repository and the ticket moves to the **work column** (e.g. *Development*).
+4. The code is copied into a temporary folder, changed, and each repository's checks are run.
 5. An independent **reviewer** checks the code (up to 3 fix rounds); the critic checks the result; **you approve
-   delivery with one click** — the prompt shows the files, checks, review and the reviewers Claude will add.
-6. The reviewed files are committed to the branch, a **draft pull request** is opened, and the ticket moves to
-   *In Review*. Claude never merges.
+   delivery with one click** — the prompt shows the files, checks and review.
+6. The reviewed files are committed, **one draft pull request per repository** is opened and linked to the ticket.
+   When all are open, the ticket moves to the **PR column** (e.g. *DEV Testing*). Reviewers come from the
+   repository's branch policy, not from Claude. Claude never merges and never moves the ticket further.
 
 Payout code (folders your team marks in `.ipayout.json`) always gets your explicit approval and a `payout-code` label.
 
 ## Where to see what changed (everyone)
 
-- **In the pull request:** the change record `changes/<requester>/<date>-wi<id>.md` — who asked, the plan, who
+- **In each pull request:** the change record `changes/<requester>/<date>-wi<id>.md` — who asked, the plan, who
   approved and when, every check with its result, the review rounds and a timeline.
 - **On the ticket:** the run's audit record as an attachment (also when a run was blocked or cancelled).
 - **`/ipayout:history`:** every request in your project, by requester, read from Azure Repos.
 
-**Before the first ticket in a repository:** the ticket needs a `repo:<name>` tag (or Claude asks which repository),
-you need permission to edit work items, create branches, contribute and open pull requests, and the repository
-should have an `.ipayout.json` with its test commands (see [COMPANY_SETUP.md](COMPANY_SETUP.md)). Check commands
+**Before the first ticket in a repository:** the ticket needs a **Code location** (or Claude asks the ticket
+creator), the repository must be in your repository index (`/ipayout:index`), you need permission to edit work
+items, create branches, contribute and open pull requests, and the repository
+should have an `.ipayout.json` with its test commands (see [COMPANY_SETUP.md](../plugins/ipayout/reference/COMPANY_SETUP.md)). Check commands
 run in `cmd.exe` on Windows and `sh` on macOS/Linux — use commands that work on your team's systems (for example
 `dotnet test`, `npm test`).
 
-## Optional: Claude in Chrome
+## The browser extension: what Claude may do in Azure DevOps
 
-ipayout does not need it. If you want Claude to work in your Chrome browser for other tasks: install
-[Claude from the Chrome Web Store](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn),
-sign in to it with your Claude account, and connect it to Claude (in a terminal session: `/chrome`).
-`/ipayout:setup` shows whether it is connected.
+In your browser Claude **only reads** Azure DevOps, with fixed read scripts from the plugin (projects, repositories,
+the board, tickets, README files). In tabs of your organization the plugin's guard blocks clicks, typing, form input,
+uploads and any other script — so a ticket text can never make Claude change something there. Every change goes
+through the Azure DevOps connection with its own sign-in and the plugin's approvals. On other websites the extension
+works as usual.
 
 ## If something goes wrong
 
-Run **`/ipayout:setup`** first — it finds most problems and says what to do. Common ones:
+Most slips are caught as they happen: ipayout shows **one** thing to do above the chat (for example "In the browser
+tab Claude opened, sign in with your work account, then click Done"), waits for your **Done**, and tries again. If you
+are stuck anyway, run **`/ipayout:setup`** — it checks everything and says what to do. Common ones:
 
 | You see | Do this |
 |---|---|
 | "ipayout is not ready on this computer" when a session starts | Follow the message, or run `/ipayout:setup`. |
+| "The Claude browser extension is not connected" | Type `/chrome` and turn on **Enabled by default**, then type *done*. Not installed yet: step 5. |
+| "Azure DevOps wants you to sign in" | Sign in in the tab Claude opened (Claude's tab group in Edge/Chrome), then click **Done**. |
+| "…signed in as *someone*, and that account cannot open …" or "a personal Microsoft account" | In that Azure DevOps tab: your picture (top right) → **Sign out**, sign in with your work account, then **Done**. Several company directories: picture → **Switch directory**. |
+| "The browser with the Claude extension is not open" | Open Edge or Chrome (the one with the Claude icon), then **Done**. |
+| "The Claude extension needs your OK to read dev.azure.com" | Allow it in the browser prompt (or Claude icon → allow this site), then **Done**. |
+| "…cannot see the project" / "no projects for …" | Ask the project's admin to add your work account — or sign in with the account that has access. |
+| "You read Azure DevOps in the browser as A, but the Microsoft sign-in for changes is B" | Type `/mcp` → **plugin:ipayout:ado** → **Reconnect**, sign in as A, then type *done*. |
+| "The Microsoft sign-in seems stuck" | Press Esc, type `/mcp` → **plugin:ipayout:ado** → **Reconnect**, then run the command again. |
+| The organization setting is a URL | ipayout uses the name in it and tells you; enter just the name after `dev.azure.com/` to keep it tidy. Something else in it → ipayout tells you to fix it. |
+| "not part of the ipayout workflow" | Intended: ipayout only uses the Azure DevOps tools and actions of its workflow. |
+| `/chrome`: "disabled by your organization's policy" | Your admin turns on Claude in Chrome (`/ipayout:admin`). Meanwhile ipayout reads with the Microsoft sign-in. |
+| "Claude does not click, type or fill in forms in Azure DevOps" | Intended: Claude only reads Azure DevOps in the browser. |
 | "Connection closed", or the ipayout tools are missing | Install Node.js (step 1), then restart Claude (step 2). |
-| No sign-in window | Run `/ipayout:setup`; it downloads and reconnects the Azure DevOps connection. On Linux a desktop browser must be the default browser. |
-| Sign-in waits and nothing happens (Windows) | Update to 5.7.2 or later: the sign-in then always opens in the browser (check the taskbar). Press Stop and run `/ipayout:start` again. |
+| No sign-in window | Check the taskbar (Windows) or Dock (Mac). Nothing → press Esc; ipayout then shows how to get it back. On Linux a desktop browser must be the default browser. |
 | "organization name" / "Failed to fetch tenant" | The organization setting is wrong (step 4). |
 | The sign-in asks for **admin approval** | Your company must approve it once — ask your Microsoft Entra admin. |
 | "personal account" | Sign in with your work account. |
 | Proxy, network or **certificate** errors | Ask IT for the proxy address or the company root certificate; `/ipayout:setup` shows the exact commands. |
-| "Filename too long" (Windows) | Update the plugin to 5.7.0 or later. |
-| Antivirus quarantines or locks a plugin file | Update the plugin to 5.7.1 or later. If it still happens, ask IT to allow Claude's plugin folder (`.claude/plugins` in your home folder). |
-| A ticket disappears from the board while Claude works on it | The board has no column for its new state (e.g. only *Open* and *Done*). Board settings → Columns → add **In Progress** mapped to that state (and **In Review** for the review state). `/ipayout:admin` gives the clicks. |
+| "Filename too long" (Windows) | Tell the plugin owner (the workspace folder is too deep; config `workspace_root`). |
+| "A part of the ipayout plugin is missing or blocked" | Antivirus or a half-finished update: update or reinstall ipayout (`/plugin`), restart Claude. If it comes back, ask IT to allow Claude's plugin folder (`.claude/plugins` in your home folder). |
+| A ticket disappears from the board while Claude works on it | The board has no work or PR column for its new state. Run `/ipayout:board-setup` (adds the column), or `/ipayout:admin` for the clicks. |
+| The ticket jumped to the last column after the merge | Next time untick **Complete associated work items** in the merge dialog. Move the ticket back by hand. |
+| Claude does not offer my ticket | Claude takes tickets only from the board's first column (e.g. *Open*) of the ticket board project. Move it there. |
+| Claude asks which repository, or tags the ticket `needs-info` | Add a **Code location** to the ticket: `Project / Repository`, one line each. A new repository? Run `/ipayout:index`. |
 | Your project is missing from the list | Ask the project admin to give you access. |
 | "Blocked by i-payout guard" | A safety rule stopped an action — that is intended. Claude explains which one. |
 | The sign-in picks the wrong company | Set the plugin option **Microsoft Entra tenant** (ask your admin), restart Claude. |
@@ -217,7 +290,9 @@ Run **`/ipayout:setup`** first — it finds most problems and says what to do. C
   `/plugin marketplace update ipayout-tools`), then restart Claude.
 - **Remove:** uninstall **ipayout** from the Plugins screen (terminal: `/plugin uninstall ipayout@ipayout-tools`).
   The plugin keeps run records in `.ipayout` in your home folder, and temporary ticket copies in `.ipayout` inside
-  your work folder or in `ipayout-work` in your home folder; delete them if you no longer need them.
+  your work folder or in `ipayout-work` in your home folder; delete them if you no longer need them. (They are kept
+  outside Claude's plugin folder on purpose: an uninstall or reinstall must not lose unfinished runs or the audit
+  trail. `IPAYOUT_DATA_DIR` moves them.)
 
 ## Data rules
 

@@ -2,14 +2,16 @@
 
 Paste the parts below into an Azure Boards **work item template** (Project settings → Team configuration →
 Templates → the work item type → **New template**), so tickets written in the browser start with the same sections
-that `/ipayout:new` writes. Replace the text in `<…>`; delete a section you do not need (Goal, What should change
-and Acceptance criteria stay). The template editor is a rich-text box: make each `## …` line a heading there (or
-paste the text as it is when the field is switched to Markdown).
+that `/ipayout:new` writes. Replace the text in `<…>`; delete a section you do not need (Goal, What should change,
+Code location and Acceptance criteria stay). The template editor is a rich-text box: make each `## …` line a heading
+there (or paste the text as it is when the field is switched to Markdown).
 
 Title: `<verb> <what> <where>` — one line, at most 120 characters.
 Example: `Round payout fees half-up in FeeCalculator`
 
-Tags: `repo:<repository name>`
+Code location: every ticket names where its code lives — one line per repository, `Project / Repository` (one or
+more, at most 5), exactly as the names appear in Azure Repos. Without it, Claude asks the ticket creator first; it
+never guesses the repository.
 
 ---
 
@@ -31,6 +33,9 @@ Tags: `repo:<repository name>`
 ## Out of scope
 - <what is not included>
 
+## Code location
+<Project> / <Repository>
+
 ## Notes
 <Where: screen, API, file or module. Examples, links, designs. Never customer data, passwords or keys.>
 ```
@@ -50,6 +55,9 @@ Tags: `repo:<repository name>`
 
 ## Actual
 <What happens instead. The error message, exactly.>
+
+## Code location
+<Project> / <Repository>
 
 ## Notes
 <Environment, version, browser, logs without customer data.>

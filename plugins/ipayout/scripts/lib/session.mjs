@@ -3,7 +3,7 @@
 // (`seen`), the states of each type (`types`), the user's approved triage changes (`triage`) and new-ticket draft
 // (`draft`), and the items created (`created`). Written only by the plugin's hooks; read by the gates. Holds no
 // credentials. Deleted at session end.
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { renameWithRetry } from "./runs.mjs";
 
@@ -72,6 +72,26 @@ export function clearSession(dataDir, sessionId) {
   rmSync(file(dataDir, sessionId), { force: true });
   rmSync(`${file(dataDir, sessionId)}.lock`, { force: true });
   rmSync(usedDir(dataDir, sessionId), { recursive: true, force: true });
+  rmSync(join(dataDir, "sessions", `${safeId(sessionId)}.browser.json`), { force: true }); // tabs the browser used (lib/browser.mjs)
+}
+
+/**
+ * Sessions whose files are older than `days` (default 7): Claude Code gives SessionEnd hooks only a short shared time
+ * budget, so a session that ended while the hook was cut off would keep its files. SessionStart removes them.
+ * Returns the number of sessions removed. Never touches the current session.
+ */
+export function sweepSessions(dataDir, currentSessionId, days = 7, now = Date.now()) {
+  const dir = join(dataDir, "sessions");
+  if (!existsSync(dir)) return 0;
+  const keep = safeId(currentSessionId);
+  const old = new Set();
+  for (const name of readdirSync(dir)) {
+    const id = name.replace(/\.(json|browser\.json|json\.lock|used)$/, "");
+    if (id === keep || id === name) continue;
+    try { if (now - statSync(join(dir, name)).mtimeMs > days * 86_400_000) old.add(id); } catch { /* gone meanwhile */ }
+  }
+  for (const id of old) clearSession(dataDir, id);
+  return old.size;
 }
 
 /** Validate a session context coming from the user's choices (no company values are ever built in). */
@@ -79,15 +99,17 @@ export function validateContext(ctx) {
   const errs = [];
   if (!ctx?.org) errs.push("org");
   if (!ctx?.project) errs.push("project");
-  if (!Array.isArray(ctx?.repos)) errs.push("repos");
+  if (ctx?.repos !== undefined && !Array.isArray(ctx.repos)) errs.push("repos");
   if (errs.length) throw new Error(`session context incomplete: ${errs.join(", ")} — run /ipayout:start`);
   return {
+    // project = the project whose board holds the tickets; the code may live in any project of the repository index
     org: ctx.org, project: ctx.project,
     // the signed-in Azure DevOps identity (from an @Me query); null until Azure DevOps has reported it
     user: ctx.user?.email ? { name: ctx.user.name || ctx.user.email, email: ctx.user.email } : null,
-    repos: ctx.repos.map((r) => ({ name: r.name, id: r.id || null, remoteUrl: r.remoteUrl, defaultBranch: r.defaultBranch || null })),
+    // optional: repositories named directly (older sessions, tests); the index (lib/repo-index.mjs) adds the rest
+    repos: (ctx.repos || []).map((r) => ({ name: r.name, id: r.id || null, project: r.project || ctx.project, projectId: r.projectId || null, remoteUrl: r.remoteUrl, defaultBranch: r.defaultBranch || null })),
   };
 }
 
 /** Board and new-ticket state that belongs to one project: cleared whenever the project is (re)chosen. */
-export const FRESH_BOARD_STATE = () => ({ seen: {}, types: {}, triage: null, draft: null, created: [], pendingTriage: null, pendingDraft: null });
+export const FRESH_BOARD_STATE = () => ({ seen: {}, types: {}, triage: null, draft: null, created: [], pendingTriage: null, pendingDraft: null, boardTargets: null, pendingColumns: null, repoConfig: {} });

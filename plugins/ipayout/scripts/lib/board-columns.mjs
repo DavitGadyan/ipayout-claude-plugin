@@ -35,9 +35,14 @@ export function targetState(states, key, category, type, policy = {}) {
 
 /**
  * The board decides the workflow (the user's request: follow the board as it is). Per work item type on the board:
- *   active — when work starts: the column named board.columns.active ("Doing"), else the first in-progress column;
- *   review — when the PR opens: the column named board.columns.review ("PR"), else a column named like review/PR;
- *   done   — when a person merges the PR (Azure DevOps "complete associated work items"): the last (Done) column.
+ *   incoming — where new tickets wait (the first column, e.g. Open): the only column Claude takes tickets from;
+ *   active   — when the plan is approved: the column board.columns.active (plugin option board_work_column, else
+ *              "Doing"), else the first in-progress column (e.g. Development);
+ *   review   — when the PR(s) are open: the column board.columns.review (option board_pr_column or the user's choice,
+ *              else "PR"); unset and not obvious → null with reviewCandidates, and the user is asked once
+ *              (/ipayout:start) — the plugin never guesses between e.g. "Code Review" and a test column;
+ *   done     — the last column (shown only; Claude never moves a ticket there).
+ * Claude moves a ticket only Open → active → review; every later column is people's work.
  * The company setting states.<stage> wins; a stage without a column falls back to targetState (then it is hidden on
  * the board, column: null — /ipayout:board-setup adds the column).
  */
@@ -56,15 +61,43 @@ export function boardTargets({ columns, statesByType, policy = {} }) {
       return state ? { state, column: columnOf(t, state) } : null;
     };
     const named = (name) => cols.find((c) => lc(c.name) === lc(name) && c.stateMappings?.[t])?.stateMappings[t];
+    const firstCol = cols.find((c) => columnType(c) === "incoming" && c.stateMappings?.[t]);
+    const incoming = firstCol ? { state: firstCol.stateMappings[t], column: firstCol.name } : pick("incoming", "Proposed", null);
     const active = pick("active", "InProgress", named(names.active || "Doing") || inProgress.find((c) => c.stateMappings?.[t])?.stateMappings[t]);
-    const reviewCol = named(names.review || "PR") || inProgress.find((c) => REVIEW_NAME.test(c.name) && c.stateMappings?.[t])?.stateMappings[t];
-    let review = pick("review", "Resolved", reviewCol);
+    // review: the configured/chosen column; else a column literally named "PR"; else the only in-progress column after
+    // the active one; else ask (several candidates)
+    const activeAt = cols.findIndex((c) => active && lc(c.stateMappings?.[t]) === lc(active.state));
+    const after = inProgress.filter((c) => c.stateMappings?.[t] && cols.indexOf(c) > activeAt && lc(c.stateMappings[t]) !== lc(active?.state));
+    let reviewCol = named(names.review || "PR");
+    let reviewCandidates;
+    if (!reviewCol && names.reviewExplicit) reviewCandidates = after.map((c) => c.name); // configured column not on this board
+    else if (!reviewCol && after.length === 1) reviewCol = after[0].stateMappings[t];
+    else if (!reviewCol && after.length > 1) reviewCandidates = after.map((c) => c.name);
+    let review = reviewCandidates && !setting(policy, "review", t) ? null : pick("review", "Resolved", reviewCol);
     if (review && active && lc(review.state) === lc(active.state)) review = null;
     const doneCol = cols.filter((c) => columnType(c) === "outgoing").pop();
     const done = doneCol?.stateMappings?.[t] ? { state: doneCol.stateMappings[t], column: doneCol.name } : pick("done", "Completed", null);
-    out[t] = { active, review, done };
+    out[t] = { incoming, active, review, done, ...(review ? {} : { reviewCandidates: reviewCandidates || [] }), ...(names.reviewExplicit && !named(names.review) ? { problem: `the PR column "${names.review}" is not on this board for ${t}` } : {}) };
   }
   return out;
+}
+
+/**
+ * The answer about the board targets, the same whether the board was read by the ado server (work_board_columns
+ * targets) or in the user's browser (factory browser_read board): what Claude moves and what to do next.
+ */
+export function targetsReport({ project, team, board, columns, targets }) {
+  const hidden = Object.entries(targets).flatMap(([t, x]) => ["active", "review"].filter((k) => x[k] && !x[k].column).map((k) => `${t} ${k}: "${x[k].state}" has no column`));
+  const ask = [...new Set(Object.values(targets).filter((x) => !x.review && x.reviewCandidates?.length).flatMap((x) => x.reviewCandidates))];
+  const problems = Object.values(targets).map((x) => x.problem).filter(Boolean);
+  return {
+    kind: "ipayout-board-targets", project, team, board, targets, columns: describeColumns(columns),
+    ...(ask.length ? { reviewCandidates: ask } : {}), ...(problems.length ? { problems } : {}),
+    next: problems.length ? `Show: ${problems.join("; ")} — fix the plugin option "PR column" (Plugins → ipayout → Configure) or choose again (factory board_choice_set).`
+      : ask.length ? `Which column means "PR opened"? Ask the user ONCE (AskUserQuestion, options: ${ask.join(", ")}), then factory board_choice_set {column} and read the board again.`
+        : hidden.length ? `Cards would disappear (${hidden.join("; ")}) — offer /ipayout:board-setup (adds the missing column, one click).`
+          : "Claude moves a ticket only: incoming (take it) → active (plan approved) → review (all PRs open). Every later column is moved by people.",
+  };
 }
 
 /** The plan's fingerprint: changes when the board or the plan changes, so an approval fits exactly one board state. */

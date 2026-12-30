@@ -13,10 +13,13 @@
 import { spawn } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { normalizeOrg } from "./lib/settings.mjs";
 
 const VERSION = "2.11.1"; // keep equal to ADO_MCP_VERSION in lib/prereqs.mjs (a test checks it)
-const raw = String(process.env.IPAYOUT_ADO_ORG || "").trim();
-const org = raw.startsWith("${") ? "" : raw;
+// the organization reaches a Windows command line below (npx.cmd needs the shell): only a plain organization name
+// gets through — a URL is reduced to its name, anything else stops here with the fix (lib/settings.mjs normalizeOrg)
+const orgOption = normalizeOrg(process.env.IPAYOUT_ADO_ORG);
+const org = orgOption.org || "";
 // optional: the Microsoft Entra tenant of the organization (guests and people in several tenants)
 const rawTenant = String(process.env.IPAYOUT_ADO_TENANT || "").trim();
 const tenant = rawTenant.startsWith("${") ? "" : rawTenant;
@@ -29,6 +32,11 @@ async function note(status) {
   } catch { /* diagnostics only */ }
 }
 
+if (orgOption.problem) {
+  process.stderr.write(`ipayout: the plugin option 'Azure DevOps organization' ("${orgOption.raw}") is not an organization name.\n`);
+  await note({ state: "failed", code: "org-invalid", error: `"${orgOption.raw}" is not an organization name`, fix: "Plugins → ipayout → Configure → Azure DevOps organization: just the name after dev.azure.com/, then start a new session." });
+  process.exit(1);
+}
 if (!org) {
   process.stderr.write("ipayout: set the plugin option 'Azure DevOps organization' (Plugins → ipayout → Configure).\n");
   await note({ state: "failed", error: "the plugin option 'Azure DevOps organization' is not set", fix: "Plugins → ipayout → Configure → Azure DevOps organization (the part after dev.azure.com/), then start a new session." });

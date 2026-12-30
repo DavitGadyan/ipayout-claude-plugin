@@ -6,10 +6,11 @@ argument-hint: "[requester|repo|ticket id] [csv|md]"
 
 # /ipayout:history — who asked for what
 
-Read-only. Arguments: `$ARGUMENTS`. `factory` `session_get`; none → `/ipayout:start`.
+Read-only. Arguments: `$ARGUMENTS`. `factory` `session_get`; none → the `/ipayout:start` procedure in **called by a command** mode, then continue here with `$ARGUMENTS`.
 
-1. **Everyone's records, from Azure Repos** (no clone needed): for each session repository (or the one named),
-   `ado` `repo_file` action `list_directory` (path `/changes`, recursive, default branch) → `repo_file`
+1. **Everyone's records, from Azure Repos** (no clone needed): for the repository named, else each repository of the
+   index (`factory` `index_get`; many → ask which projects first), `ado` `repo_file` action `list_directory`
+   (repositoryId, project, path `/changes`, recursive, default branch) → `repo_file`
    `get_content` for each `.md` file (with a requester filter, only that requester's folder). The plugin reads the
    machine-readable part of each record from Azure DevOps' answers and keeps it for `ledger_list`. Records of open
    PRs are on their branches; add them when the user asks for work in review.

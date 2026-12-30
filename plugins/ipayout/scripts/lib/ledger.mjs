@@ -39,7 +39,7 @@ export function timeline(run, audit = []) {
   for (const w of ev.workItem || []) add(w.at, "azure-devops", w.comment ? `ticket comment ${w.ok ? "added" : "FAILED"}` : `ticket ${w.ok ? "updated" : "update FAILED"}`, w.comment ? "" : `${w.state || ""} [${w.tags || ""}] ${w.assignedTo || ""}`);
   for (const [path, w] of Object.entries(ev.filesWritten || {})) add(w.at, "azure-devops", `file ${w.ok ? "committed" : "FAILED"}`, `${path} sha ${w.sha}${w.placeholder ? " (placeholder!)" : ""}`);
   if (ev.pr) add(ev.pr.at, "azure-devops", ev.pr.id ? `PR !${ev.pr.id} created${ev.pr.isDraft ? " (draft)" : ""}` : "PR FAILED", ev.pr.url || ev.pr.error);
-  for (const r of ev.reviewers || []) add(r.at, "azure-devops", `PR reviewers ${r.ok ? "added" : "FAILED"}`, (r.reviewerIds || []).length ? `${r.reviewerIds.length} reviewer(s)` : "");
+  if (ev.prLink) add(ev.prLink.at, "azure-devops", `ticket ${ev.prLink.ok ? "linked to" : "link FAILED for"} PR${ev.pr?.id ? ` !${ev.pr.id}` : ""}`, "");
   for (const e of audit) if (e.event === "blocked") add(e.at, "guard", "blocked", `${e.tool}: ${e.reason}`);
   for (const e of audit) if (e.event === "unblocked") add(e.at, e.actor, "unblocked", e.reason);
   return t.sort((a, b) => String(a.at).localeCompare(String(b.at)));
@@ -50,7 +50,7 @@ export function ledgerEntry(run, files, audit = []) {
   for (const c of run.checks) last.set(c.name, c);
   return {
     workItemId: run.workItemId, title: run.title, kind: run.kind, url: run.request?.url || null,
-    organization: run.org, project: run.project,
+    organization: run.org, project: run.project, repositoryProject: run.repo?.project || run.project,
     requestedBy: run.request?.requestedBy || null, requestedAt: run.request?.requestedAt || null,
     acceptanceCriteria: run.plan?.acceptanceCriteria || [],
     clarifications: run.plan?.clarifications || [],
@@ -70,7 +70,7 @@ export function ledgerEntry(run, files, audit = []) {
 
 /** One readable line per clarification, whatever shape the plan used ({question, answer}, {q, a}, or text). */
 /** How a researched question was settled (records before 5.10 only had `recommend`). */
-const decisionLabel = (q) => ({ answered: "answered from evidence", assumed: "assumed by Claude, not asked", deduced: "deduced by Claude (deduce mode) — please check", asked: "asked (critical)" })[q.decision]
+const decisionLabel = (q) => ({ answered: "answered from evidence", assumed: "assumed by Claude, not asked", deduced: "deduced by Claude (deduce mode) — please check", asked: q.critical ? "asked (critical)" : "asked (not clear from the code or the ticket)" })[q.decision]
   || (q.recommend === "answer" ? "recommended" : "ask the author");
 
 export function clarificationLine(c) {

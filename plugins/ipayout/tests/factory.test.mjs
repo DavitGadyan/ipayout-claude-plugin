@@ -54,6 +54,10 @@ function importBranch(branch, files, fetchOnly = null) {
   for (const [p, content] of Object.entries(files)) if (!fetchOnly || fetchOnly.includes(p)) hook(ado("repo_file"), { action: "get_content", repositoryId: "demo", path: p, version: branch, versionType: "Branch" }, wrap("REPOSITORY FILE CONTENT", content));
 }
 const BRANCH_FILES = { "/app.txt": "v1\n", "/.ipayout.json": JSON.stringify({ checks: [{ name: "has-v2", run: HAS_V2 }] }) + "\n" };
+// the board as the plugin's own tool reports it: To Do (first column) → Doing (work) → PR (In Review) → Done
+const TARGETS = { kind: "ipayout-board-targets", project: "Payments", team: "Payments Team", board: { id: "b1", name: "Issues" },
+  targets: { Issue: { incoming: { state: "To Do", column: "To Do" }, active: { state: "Doing", column: "Doing" }, review: { state: "In Review", column: "PR" }, done: { state: "Done", column: "Done" } } } };
+const readBoard = () => hook(ado("work_board_columns"), { action: "targets", project: "Payments", team: "Payments Team", board: "Issues" }, [{ type: "text", text: JSON.stringify(TARGETS) }]);
 const wiResponse = (id, state, tags) => [{ type: "text", text: JSON.stringify({ id, rev: 5, fields: { "System.State": state, "System.Tags": tags, "System.AssignedTo": { uniqueName: "dev@contoso.com" } } }) }];
 
 test("no session: nothing works until the user picks a project", async () => {
@@ -69,8 +73,11 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.equal(readSession(join(tmp, "data"), SID).project, "Payments");
 
   // strict access: other project / other repo refused
-  assert.match(gate(ado("wit_work_item"), { action: "get", id: 42, project: "Other" }), /limited to project "Payments"/);
-  assert.match(gate(ado("repo_file"), { repositoryId: "secret-repo", project: "Payments" }), /not one of your repositories/);
+  assert.match(gate(ado("wit_work_item"), { action: "get", id: 42, project: "Other" }), /only in the board project "Payments"/);
+  assert.match(gate(ado("repo_file"), { repositoryId: "secret-repo", project: "Payments" }), /not in your repository index/);
+  assert.match(gate(ado("repo_file"), { repositoryId: "demo" }), /pass project together with the repository name/, "a name needs its project (Azure DevOps would hang)");
+  assert.match(gate(ado("repo_file"), { repositoryId: "demo", project: "Elsewhere" }), /project "Elsewhere" is not in your repository index/);
+  readBoard();
 
   const { run } = call("run_start", { workItemId: 42, title: "Bump app to v2", requestedBy: { name: "Ann PM", email: "ann@contoso.com" }, requestedAt: "2026-12-14T10:00:00Z" });
   const id = run.id;
@@ -78,19 +85,27 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.equal(call("run_start", { workItemId: 42, title: "x", requestedBy: {} }).resumed, true, "no duplicate run");
   assert.match(gate(ado("wit_work_item_write"), { action: "create", project: "Payments" }), /approved in \/ipayout:new/, "no new work item without an approved draft");
   assert.match(gate(ado("wit_work_item_write"), { action: "update", id: 7, project: "Payments" }), /no active run/);
-  const toDoing = { action: "update", id: 42, project: "Payments", updates: [{ op: "add", path: "/fields/System.State", value: "Doing" }, { op: "add", path: "/fields/System.Tags", value: "claude-active; repo:demo" }] };
+  const isTest = { op: "test", path: "/fields/System.State", value: "To Do" };
+  const toDoing = { action: "update", id: 42, project: "Payments", updates: [isTest, { op: "add", path: "/fields/System.State", value: "Doing" }, { op: "add", path: "/fields/System.Tags", value: "claude-active" }] };
   assert.match(gate(ado("wit_work_item_write"), toDoing), /was not read from Payments/, "the run's ticket must have been read from the session project");
-  // what ticket step 1 does: read the ticket and its type (the plugin records them from the real answers)
-  hook(ado("wit_work_item"), { action: "get", id: 42, project: "Payments", expand: "All" }, [{ type: "text", text: JSON.stringify({ id: 42, rev: 1, fields: { "System.TeamProject": "Payments", "System.WorkItemType": "Issue", "System.State": "To Do", "System.Title": "Bump app to v2" } }) }]);
+  // what ticket step 1 does: read the ticket and its type (the plugin records them from the real answers) — the
+  // ticket names its code in a "Code location" section
+  const DESCRIPTION = "<div><b>Goal</b></div><div>Show v2.</div><div><b>Code location</b></div><ul><li>Payments / demo</li></ul><div><b>Acceptance criteria</b></div><ol><li>app shows v2</li></ol>";
+  const read = hook(ado("wit_work_item"), { action: "get", id: 42, project: "Payments", expand: "All" }, [{ type: "text", text: JSON.stringify({ id: 42, rev: 1, fields: { "System.TeamProject": "Payments", "System.WorkItemType": "Issue", "System.State": "To Do", "System.Title": "Bump app to v2", "System.Description": DESCRIPTION } }) }]);
+  assert.deepEqual(store.get(id).evidence.ticket.codeLocation.map((l) => [l.project, l.repo, l.status]), [["Payments", "demo", "resolved"]], "Code location read from the ticket, checked against the index");
+  assert.ok(read.evidence.length >= 0);
   hook(ado("wit_work_item"), { action: "get_type", project: "Payments", workItemType: "Issue" }, [{ type: "text", text: JSON.stringify({ name: "Issue", states: [{ name: "To Do", category: "Proposed" }, { name: "Doing", category: "InProgress" }, { name: "In Review", category: "Resolved" }, { name: "Done", category: "Completed" }] }) }]);
-  assert.equal(gate(ado("wit_work_item_write"), toDoing), null, "the run's ticket may move on and get its tags");
+  assert.match(gate(ado("wit_work_item_write"), toDoing), /only after the user approved the plan/, "the ticket stays in the first column until the plan is approved");
+  const claim = { action: "update", id: 42, project: "Payments", updates: [{ op: "add", path: "/fields/System.Tags", value: "claude-active" }, { op: "add", path: "/fields/System.AssignedTo", value: "dev@contoso.com" }] };
+  assert.equal(gate(ado("wit_work_item_write"), claim), null, "the claim (assignee + tag) is allowed at once");
   assert.match(gate(ado("wit_work_item_write"), { ...toDoing, updates: [{ op: "add", path: "/fields/System.State", value: "Done" }] }), /human action/, "never to Done");
   assert.match(gate(ado("wit_work_item_write"), { ...toDoing, updates: [{ op: "add", path: "/fields/System.Title", value: "x" }] }), /only the state, tags and assignment/);
 
   call("run_update", { runId: id, to: "discovering_repository" });
-  assert.throws(() => call("run_update", { runId: id, repo: { name: "secret-repo" } }), /not one of the repositories/);
+  assert.throws(() => call("run_update", { runId: id, repo: { name: "secret-repo" } }), /not in your repository index/);
   call("research_record", { runId: id, summary: "add a page", questions: [], recommendation: "proceed" });
-  call("run_update", { runId: id, repo: { name: "demo" }, to: "planning" });
+  assert.throws(() => call("run_update", { runId: id, repos: [{ name: "demo", project: "Payments" }] }), /never Claude's guess/, "every repository says where it came from");
+  call("run_update", { runId: id, repos: [{ name: "demo", project: "Payments", source: "ticket" }], to: "planning" });
   call("run_update", { runId: id, plan: PLAN, to: "awaiting_plan_approval" });
 
   // AT-05: nothing before approval; branch creation refused before approval
@@ -100,11 +115,15 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.throws(() => call("run_approve", { runId: id, gate: "plan", summary: "x" }), /BLOCKED/);
   call("critique_record", { runId: id, stage: "plan", verdict: "pass", summary: "fine" });
   const prompt = gate("mcp__plugin_ipayout_factory__run_approve", { runId: id, gate: "plan", summary: "Claude's own words" });
-  assert.match(prompt.ask, /PLAN for #42 Bump app to v2 — repository demo/, "one Claude Code prompt, built from the stored plan");
+  assert.match(prompt.ask, /PLAN for #42 Bump app to v2 — repository Payments\/demo/, "one Claude Code prompt, built from the stored plan");
+  assert.doesNotMatch(prompt.ask, /Not in the ticket's Code location/, "the repository is the ticket's own");
   assert.match(prompt.ask, /bump to v2[\s\S]*Files: app\.txt[\s\S]*Critic: PASS/);
   assert.doesNotMatch(prompt.ask, /Claude's own words/, "never Claude's text");
   const ap = call("run_approve", { runId: id, gate: "plan", summary: "user said yes" });
   assert.equal(ap.plannedBranch, "ticket/42-bump-app-to-v2");
+  assert.equal(gate(ado("wit_work_item_write"), toDoing), null, "after the plan approval: To Do → Doing");
+  assert.match(gate(ado("wit_work_item_write"), { ...toDoing, updates: [toDoing.updates[1]] }), /"op":"test"/, "only with a test of the state as last read");
+  assert.match(gate(ado("wit_work_item_write"), { ...toDoing, updates: [isTest, { op: "add", path: "/fields/System.State", value: "In Review" }] }), /only when every pull request/, "the PR column only with the PR");
 
   // build cannot start until Azure DevOps confirmed branch + ticket
   assert.throws(() => call("workspace_prepare", { runId: id }), /has not been created in Azure Repos/);
@@ -149,7 +168,7 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   // AT-11 delivery gates
   call("git_commit", { runId: id, message: "#42 Bump app to v2" });
   assert.throws(() => call("delivery_files", { runId: id }), /not approved delivery/);
-  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), /pushed after review/);
+  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo", project: "Payments" }), /pushed after review/);
   call("critique_record", { runId: id, stage: "delivery", verdict: "concerns", summary: "minor", points: [{ severity: "minor", point: "y" }] });
   assert.throws(() => call("run_approve", { runId: id, gate: "Delivery", summary: "x" }), /exactly one of/, "no look-alike gate values");
   assert.throws(() => call("critique_record", { runId: id, stage: "Delivery", verdict: "pass", summary: "x" }), /exactly one of/);
@@ -167,12 +186,12 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.match(readFileSync(join(ws.worktree, ledgerFile.slice(1)), "utf8"), /Which version\? → \*\*v2\*\*/);
   assert.equal(p.files.find((f) => f.path === "/app.txt").action, "update");
   // MCP commits: only listed files, only to the planned branch, only now
-  assert.match(gate(ado("repo_file_write"), { repositoryId: "demo", branchName: ap.plannedBranch, path: "/secret.txt", content: "x" }), /not in the reviewed delivery list/);
-  assert.match(gate(ado("repo_file_write"), { repositoryId: "demo", branchName: "main", path: "/app.txt", content: "x" }), /only during delivery/);
+  assert.match(gate(ado("repo_file_write"), { repositoryId: "demo", project: "Payments", branchName: ap.plannedBranch, path: "/secret.txt", content: "x" }), /not in the reviewed delivery list/);
+  assert.match(gate(ado("repo_file_write"), { repositoryId: "demo", project: "Payments", branchName: "main", path: "/app.txt", content: "x" }), /only during delivery/);
   const { fillDeliveryContent } = await import("../scripts/guard.mjs");
   assert.ok(p.files.every((f) => f.content === undefined), "the delivery list carries no contents");
   for (const f of p.files) {
-    assert.equal(gate(ado("repo_file_write"), { repositoryId: "demo", branchName: ap.plannedBranch, path: f.path, content: "@ipayout:file", action: f.action }), null);
+    assert.equal(gate(ado("repo_file_write"), { repositoryId: "demo", project: "Payments", branchName: ap.plannedBranch, path: f.path, content: "@ipayout:file", action: f.action }), null);
     if (f.path === "/NOTES.md") {
       // the guard could not insert the file (the Windows bug in 5.6.3): the placeholder must never count as delivered
       const r = hook(ado("repo_file_write"), { action: f.action, branchName: ap.plannedBranch, path: f.path, content: "@ipayout:file" }, [{ type: "text", text: "{}" }]);
@@ -202,17 +221,21 @@ test("full run: session → plan gate → branch + ticket evidence → worktree 
   assert.equal(call("delivery_verify", { runId: id }).state, "creating_pull_request");
 
   // PR via ado: draft only, only for this branch, no vote/complete
-  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: false, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), /drafts/);
-  assert.match(gate(ado("repo_pull_request_write"), { action: "vote", pullRequestId: 7, repositoryId: "demo" }), /human-only/);
-  assert.equal(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo" }), null);
+  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: false, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo", project: "Payments" }), /drafts/);
+  assert.match(gate(ado("repo_pull_request_write"), { action: "vote", pullRequestId: 7, repositoryId: "demo", project: "Payments" }), /human-only/);
+  assert.equal(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo", project: "Payments" }), null);
   assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /no pull request recorded/);
+  assert.match(gate(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}`, repositoryId: "demo", project: "Payments", workItems: "42" }), /without workItems/, "the ticket is linked separately (works across projects)");
   hook(ado("repo_pull_request_write"), { action: "create", isDraft: true, targetRefName: "refs/heads/main", sourceRefName: `refs/heads/${ws.branch}` }, [{ type: "text", text: JSON.stringify({ pullRequestId: 7, isDraft: true, status: "active" }) }]);
-  assert.equal(gate(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", repositoryId: "demo" }), null);
-  assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /no reviewer added to PR !7/, "a PR always needs a reviewer");
-  hook(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", reviewerIds: [] }, [{ type: "text", text: "[]" }]);
-  assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /no reviewer added/, "an empty reviewer list does not count");
-  hook(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", reviewerIds: ["rev-1"] }, [{ type: "text", text: "[]" }]);
+  assert.match(gate(ado("repo_pull_request_write"), { action: "update_reviewers", pullRequestId: 7, reviewerAction: "add", repositoryId: "demo", project: "Payments" }), /branch policy/, "reviewers come from Azure DevOps' branch policy");
+  assert.throws(() => call("run_update", { runId: id, to: "updating_work_item" }), /link the ticket to PR !7/, "the PR is linked to the ticket first");
+  const link = { action: "link_to_pull_request", workItemId: 42, pullRequestId: 7, repositoryId: "r1", projectId: "p-board" };
+  assert.match(gate(ado("wit_work_item_link_write"), { ...link, pullRequestId: 8 }), /only a run's own pull request/);
+  assert.match(gate(ado("wit_work_item_link_write"), { ...link, repositoryId: "demo" }), /repositoryId must be the id/);
+  assert.equal(gate(ado("wit_work_item_link_write"), link), null);
+  hook(ado("wit_work_item_link_write"), link, [{ type: "text", text: JSON.stringify({ workItemId: 42, pullRequestId: 7, success: true }) }]);
   call("run_update", { runId: id, to: "updating_work_item" });
+  assert.equal(gate(ado("wit_work_item_write"), { ...toDoing, updates: [isTest, { op: "add", path: "/fields/System.State", value: "In Review" }] }), null, "all PRs open and linked: → the PR column");
   assert.throws(() => call("run_update", { runId: id, to: "completed" }), /no ticket update after the PR/);
   hook(ado("wit_work_item_write"), { action: "update", id: 42 }, wiResponse(42, "In Review", "in-review; repo:demo"));
   call("run_update", { runId: id, to: "completed" });
@@ -311,7 +334,7 @@ test("session end: context forgotten; no credentials to clean (sign-in lives in 
 test("blueprint: no company-specific values or credentials in the plugin", async () => {
   const { readdirSync, statSync } = await import("node:fs");
   const root = join(import.meta.dirname, "..");
-  const banned = [/davidgadyan/i, /shield\.ai/i, /@gmail\.com/i, /39f84e5a/, /04b07795/, /0d50963b/, /onmicrosoft\.com/i];
+  const banned = [/davidgadyan/i, /shield\.ai/i, /@gmail\.com/i, /39f84e5a/, /04b07795/, /0d50963b/, /onmicrosoft\.com/i, /IPSDevelopment/i, /DEV Testing/];
   const hits = [];
   const walk = (d) => {
     for (const f of readdirSync(d)) {

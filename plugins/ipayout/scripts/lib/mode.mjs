@@ -48,12 +48,14 @@ export function workMode(dataDir, option = modeOption()) {
   return {
     mode,
     autoApprove,
-    maxQuestions: mode === "deduce" ? 2 : 3,
+    // ask: "if in doubt, ask" — everything the code and the ticket do not answer is asked (in one comment to the
+    // ticket creator); deduce: at most 2 questions, the rest deduced and listed for checking in the PR
+    maxQuestions: mode === "deduce" ? 2 : 8,
     source: choice ? `chosen with /ipayout:mode${choice.at ? ` (${choice.at.slice(0, 10)})` : ""}` : opt ? "plugin option 'Approval mode'" : "default",
     describe: mode === "deduce"
       ? "deduce — Claude deduces almost everything (at most 2 critical questions) and approves the plan and the delivery itself; payout code, critic blocks, review blocks, board triage and new tickets still need you"
       : autoApprove
-        ? "ask, approvals automatic (plugin option 'auto') — only critical questions (at most 3); no clicks for the plan and the delivery"
-        : "ask — only critical questions (at most 3); one click for the plan and one for the delivery",
+        ? "ask, approvals automatic (plugin option 'auto') — Claude answers what the code shows and asks about everything else (to the ticket creator); no clicks for the plan and the delivery"
+        : "ask — Claude answers what the code shows and asks about everything else (to the ticket creator); one click for the plan and one for the delivery",
   };
 }

@@ -17,7 +17,7 @@ export function renameWithRetry(from, to) {
 
 export const STATES = [
   "discovering_work_items", "awaiting_ticket_selection", "analyzing_requirements", "discovering_repository",
-  "planning", "awaiting_plan_approval", "preparing_workspace", "implementing", "running_checks", "reviewing",
+  "planning", "awaiting_plan_approval", "awaiting_parts", "preparing_workspace", "implementing", "running_checks", "reviewing",
   "changes_requested", "awaiting_delivery_approval", "pushing_branch", "creating_pull_request",
   "updating_work_item", "completed", "blocked", "failed", "cancelled",
 ];
@@ -28,7 +28,8 @@ const NEXT = {
   analyzing_requirements: ["discovering_repository"],
   discovering_repository: ["planning"],
   planning: ["awaiting_plan_approval"],
-  awaiting_plan_approval: ["planning"], // -> preparing_workspace only through approve()
+  awaiting_plan_approval: ["planning"], // -> preparing_workspace (or awaiting_parts) only through approve()
+  awaiting_parts: ["updating_work_item"], // a ticket with several repositories waits for its parts' PRs (gated in run_update)
   preparing_workspace: ["implementing"],
   implementing: ["running_checks"],
   running_checks: ["implementing", "reviewing"],
@@ -36,7 +37,7 @@ const NEXT = {
   changes_requested: ["implementing", "running_checks"],
   awaiting_delivery_approval: ["implementing"], // -> pushing_branch only through delivery_files
   pushing_branch: [],
-  creating_pull_request: ["updating_work_item"],
+  creating_pull_request: ["updating_work_item", "completed"], // completed: only a part (gated in run_update)
   updating_work_item: ["completed"],
   blocked: [], // back only to the state it was blocked from (external blocks), see transition(); review blocks: run_unblock
   completed: [], failed: [], cancelled: [],
@@ -96,7 +97,8 @@ export class RunStore {
   }
 
   start({ workItemId, title, org, project, user, kind = "ticket", prId }) {
-    const existing = this.list({ active: true }).find((r) => r.workItemId === workItemId && r.kind === kind);
+    // one active run per ticket; a PR fix is one per pull request (a ticket can have several PRs, one per repository)
+    const existing = this.list({ active: true }).find((r) => r.workItemId === workItemId && r.kind === kind && (kind !== "pr_fix" || !prId || Number(r.prId) === Number(prId)));
     if (existing) return { run: existing, resumed: true };
     const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
     let id = `wi${workItemId}-${kind === "ticket" ? "" : "fix-"}${stamp}`;
@@ -113,6 +115,33 @@ export class RunStore {
     this.save(run);
     this.audit(run.id, { actor: "factory", event: "run_started", state: run.state, workItemId, kind });
     return { run, resumed: false };
+  }
+
+  /**
+   * One part of a ticket that changes several repositories: its own repository, workspace, checks, review, branch and
+   * PR (all the single-repository steps), started when the parent's plan is approved. The parent keeps the ticket,
+   * its claim and moves, the critique and both approvals.
+   */
+  startPart(parent, { repo, plan, branch, n }) {
+    const stamp = new Date().toISOString().replace(/[-:T]/g, "").slice(0, 14);
+    let id = `wi${parent.workItemId}-p${n}-${stamp}`;
+    for (let k = 2; existsSync(this.file(id)); k++) id = `wi${parent.workItemId}-p${n}-${stamp}-${k}`;
+    const run = {
+      id, kind: "part", parentId: parent.id, part: n, workItemId: parent.workItemId, title: parent.title, org: parent.org, project: parent.project, user: parent.user, prId: null,
+      created: new Date().toISOString(), state: "preparing_workspace",
+      repo, repos: [repo], plan, approvals: { plan: { ...parent.approvals.plan, viaParent: parent.id } }, workspace: null, plannedBranch: branch,
+      request: parent.request || null, ticketType: parent.ticketType || null,
+      checks: [], review: { cycles: 0, decision: null, findings: [] },
+      commit: null, push: null, pr: null, workItemUpdates: [], history: [], error: null,
+    };
+    this.save(run);
+    this.audit(run.id, { actor: "factory", event: "part_started", parent: parent.id, repo: `${repo.project}/${repo.name}`, state: run.state });
+    return run;
+  }
+
+  /** The parts of a multi-repository ticket run (any state). */
+  partsOf(parentId) {
+    return this.list().filter((r) => r.kind === "part" && r.parentId === parentId).sort((a, b) => (a.part || 0) - (b.part || 0));
   }
 
   /**

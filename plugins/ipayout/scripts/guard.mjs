@@ -10,10 +10,13 @@ import { PLUGIN_ROOT, loadConfig, loadSettings } from "./lib/settings.mjs";
 import { EDITABLE, RunStore, TERMINAL } from "./lib/runs.mjs";
 import { consumeOnce, readSession } from "./lib/session.mjs";
 import { checkCreate, checkRunTicketRead, checkRunUpdate, checkTriageUpdate } from "./lib/approvals.mjs";
-import { hashText } from "./lib/evidence.mjs";
+import { hashText, runRepoMatches } from "./lib/evidence.mjs";
+import { findProject, isGuid, knownProjects, knownRepos, readIndex, resolveRepo } from "./lib/repo-index.mjs";
 import { checkContent } from "./lib/content.mjs";
 import { canonical, inAllowedFolders, isInside, mentionsPath, relInside, repoFileTarget } from "./lib/paths.mjs";
 import { modeOption, workMode } from "./lib/mode.mjs";
+import { BROWSER, browserActions, checkBrowser, classifyAction, isPluginRead, readTabs, updateBrowserState } from "./lib/browser.mjs";
+import { classifyAdo } from "./lib/ado-tools.mjs";
 
 // config.json protected_branches (company policy), with a safe default
 const PROTECTED = (() => { try { const b = loadConfig().protected_branches; return Array.isArray(b) && b.length ? b : null; } catch { return null; } })() || ["main", "master", "develop", "release"];
@@ -105,44 +108,75 @@ export function inScope({ cwd, cmd = "", session = null }) {
 export { checkContent }; // lives in lib/content.mjs (shared with the approvals)
 
 // ---------- Azure DevOps (Microsoft remote MCP) gates: strict, session-scoped, default deny for writes ----------
-const ADO_READ_WITHOUT_SESSION = ["core_list_orgs", "core_list_projects", "core_list_project_teams", "repo_repository"];
-const ADO_WRITE = /_write$|_upload$|_link$|^repo_create_branch$|^work_.*_write$|^pipelines_run|^wiki_upsert/;
+// reads allowed before /ipayout:start has chosen the board project (the Microsoft sign-in path of /ipayout:start)
+const ADO_READ_WITHOUT_SESSION = ["core_list_projects", "core_list_project_teams", "repo_repository", "core_whoami"];
+// read / write / never / unknown per tool AND action (lib/ado-tools.mjs) — never by the tool's name alone
+const GATED_WRITES = new Set(["work_board_columns_write", "wit_work_item_write", "wit_work_item_comment_write", "wit_work_item_link_write", "repo_create_branch", "repo_pull_request_write", "repo_file_write", "wit_work_item_attachment_upload", "wit_work_item_attachment_link", "repo_pull_request_thread_write"]);
 const strip = (r) => String(r || "").replace(/^refs\/heads\//, "");
-const runRepo = (run, repoArg) => [run.repo?.name, run.repo?.id].filter(Boolean).some((x) => String(x).toLowerCase() === String(repoArg || "").toLowerCase());
+const runRepo = (run, repoArg, project) => runRepoMatches(run, { repositoryId: repoArg, project });
+const lcs = (v) => String(v ?? "").toLowerCase();
+// calls about the ticket board stay in the session (board) project; code may be read in any indexed project
+const BOARD_TOOL = /^(wit_|work_|core_list_project_teams$|wiki_|search_workitem)/;
+/** The run's default branch, as Azure DevOps reported it for its repository (index / session). */
+const defaultOf = (run, session) => strip(run.repo?.defaultBranch || (session.repos || []).find((r) => [r.id, r.name].filter(Boolean).some((v) => runRepoMatches(run, { repositoryId: v, project: r.project })))?.defaultBranch);
+/** Every pull request of the run's ticket open and linked to it: the run's own, or every part's. */
+export function prsOpen(run, runs) {
+  const parts = runs.filter((r) => r.kind === "part" && r.parentId === run.id);
+  const ok = (r) => !!r.evidence?.pr?.id && !!r.evidence?.prLink?.ok;
+  return parts.length ? parts.length === (run.repos || []).length && parts.every(ok) : ok(run);
+}
 
 /** Runs the Azure DevOps gates consider: live runs, cancelled runs within their 15-minute release window, and
  *  finished runs whose audit record is exported but not yet attached to the ticket (30 minutes). */
 export function gateRuns(store, now = Date.now()) {
-  return store.list().filter((r) => !TERMINAL.includes(r.state)
+  const all = store.list();
+  const liveIds = new Set(all.filter((r) => !TERMINAL.includes(r.state)).map((r) => r.id));
+  return all.filter((r) => !TERMINAL.includes(r.state)
     || (r.state === "cancelled" && Date.parse(r.releaseUntil) > now)
+    || (r.kind === "part" && liveIds.has(r.parentId)) // a finished part of a ticket still in progress
     || (r.auditExport && !r.evidence?.auditAttachment?.linked && Date.parse(r.auditExport.at) > now - 30 * 60_000));
 }
 
-const inSessionProject = (session) => (r) => r.org?.toLowerCase() === session.org.toLowerCase() && r.project?.toLowerCase() === session.project.toLowerCase();
+const inSessionProject = (session) => (r) => lcs(r.org) === lcs(session.org) && lcs(r.project) === lcs(session.project);
 
 /** Returns a block reason or null for a call to the `ado` MCP server. */
 export function checkAdoGate(tool, input, session, runs, policy = {}, now = Date.now()) {
   const name = tool.split("__").pop();
+  const kind = classifyAdo(name, input.action);
+  if (kind === "unknown") return `"${name}${input.action ? ` ${input.action}` : ""}" is not part of the ipayout workflow (the plugin allows only the Azure DevOps tools and actions it knows — lib/ado-tools.mjs)`;
   if (!session) {
-    if (ADO_READ_WITHOUT_SESSION.includes(name) && !ADO_WRITE.test(name)) return null;
-    return "choose the organization and project first (/ipayout:start) — every Azure DevOps action is limited to them";
+    if (ADO_READ_WITHOUT_SESSION.includes(name) && kind === "read") return null;
+    return "no board project is chosen in this session yet — run the /ipayout:start procedure first (then continue this command); every Azure DevOps action is limited to that project";
   }
-  if (input.project && String(input.project).toLowerCase() !== session.project.toLowerCase()) {
-    return `this session is limited to project "${session.project}" (asked for "${input.project}") — run /ipayout:start to switch`;
+  const boardProject = [session.project, session.projectId].filter(Boolean).map(lcs);
+  if (input.project && BOARD_TOOL.test(name) && !boardProject.includes(lcs(input.project))) {
+    return `tickets and boards are used only in the board project "${session.project}" (asked for "${input.project}") — run /ipayout:start to switch`;
+  }
+  const projects = session.projects || [{ id: null, name: session.project }];
+  if (input.project && !BOARD_TOOL.test(name) && !projects.some((p) => [p.id, p.name].filter(Boolean).map(lcs).includes(lcs(input.project)))) {
+    return `project "${input.project}" is not in your repository index — run /ipayout:index (it lists the projects you can access)`;
   }
   const repoArg = input.repositoryId || input.repository || input.repositoryNameOrId;
-  if (repoArg && !session.repos.some((r) => [r.name, r.id].filter(Boolean).map((x) => String(x).toLowerCase()).includes(String(repoArg).toLowerCase()))) {
-    return `repository "${repoArg}" is not one of your repositories in ${session.project}`;
+  if (repoArg && !(name === "repo_repository" && input.action === "get")) {
+    // Azure DevOps resolves a repository name only together with its project (else the call hangs until a timeout)
+    if (name.startsWith("repo_") && !isGuid(repoArg) && !input.project) return `pass project together with the repository name "${repoArg}" (or use the repository's id)`;
+    const found = resolveRepo(session.repos || [], repoArg, input.project);
+    if (found.ambiguous) return `repository "${repoArg}" exists in several projects (${found.ambiguous.map((r) => r.project).join(", ")}) — pass its id, or project`;
+    if (found.missing) return `repository "${repoArg}"${input.project ? ` in ${input.project}` : ""} is not in your repository index — run /ipayout:index, or pass its project`;
   }
   if (name === "wit_backlog" && input.action === "reorder") return "reordering the backlog is not part of the ipayout workflow";
   if (name === "pipelines_artifact") return "build artifacts are not part of the ipayout workflow (read the build and its log instead)";
   if (name === "wit_work_item_attachment" && input.savePath) return "attachments are read, not saved to disk, in the ipayout workflow";
-  if (!ADO_WRITE.test(name)) return null; // reads inside the session are fine
+  if (kind === "read") return null; // reads inside the session are fine
+  // writes with their own rules below keep their specific message; other "never" tools and actions stop here
+  if (kind === "never" && !GATED_WRITES.has(name)) return `"${`${name} ${input.action || ""}`.trim()}" is not part of the ipayout workflow`;
   const mine = runs.filter(inSessionProject(session));
   const live = mine.filter((r) => !TERMINAL.includes(r.state));
   const releasing = mine.filter((r) => r.state === "cancelled" && Date.parse(r.releaseUntil) > now);
-  // the ticket of a live run, else of a run cancelled minutes ago (only to release its claim)
-  const byItem = (id) => live.find((r) => Number(r.workItemId) === Number(id)) || releasing.find((r) => Number(r.workItemId) === Number(id));
+  // the ticket of a live run, else of a run cancelled minutes ago (only to release its claim) — never a part: the
+  // parts of a multi-repository ticket do not change the ticket
+  const owner = (r) => r.kind !== "part";
+  const byItem = (id) => live.find((r) => owner(r) && Number(r.workItemId) === Number(id)) || releasing.find((r) => owner(r) && Number(r.workItemId) === Number(id));
   switch (name) {
     case "work_board_columns_write":
       return confirmColumns(input, session, now); // /ipayout:board-setup: only the plugin's own plan, after the user's click
@@ -150,7 +184,10 @@ export function checkAdoGate(tool, input, session, runs, policy = {}, now = Date
       // a new work item: only the draft the user approved in /ipayout:new, exactly
       if (input.action === "create") return checkCreate(input, session, now);
       if (input.action !== "update") return "only single updates are allowed (no batch or child items) — approved board changes are sent one at a time";
-      if (byItem(input.id)) return checkRunUpdate(input, session, { release: byItem(input.id).state === "cancelled" }); // the run's ticket: state, tags, assignment
+      if (byItem(input.id)) { // the run's ticket: state, tags, assignment — moved only along the board
+        const run = byItem(input.id);
+        return checkRunUpdate(input, session, { release: run.state === "cancelled", run, allPrsOpen: prsOpen(run, runs) });
+      }
       return checkTriageUpdate(input, session, policy, now); // a state change the user approved in /ipayout:triage
     case "wit_work_item_comment_write": {
       // every @mention emails someone: the author (and at most one more person), never a mailing list
@@ -159,50 +196,52 @@ export function checkAdoGate(tool, input, session, runs, policy = {}, now = Date
       return byItem(input.workItemId) ? checkRunTicketRead(input.workItemId, session) : `ticket #${input.workItemId} has no active run in this session`;
     }
     case "wit_work_item_link_write": {
-      const run = live.find((r) => Number(r.workItemId) === Number(input.workItemId || input.id));
-      if (input.action !== "link_to_pull_request" || !run) return "only linking the run's ticket to its pull request is allowed";
-      if (!run.evidence?.pr?.id || Number(input.pullRequestId) !== Number(run.evidence.pr.id)) return `only the run's own pull request${run.evidence?.pr?.id ? ` !${run.evidence.pr.id}` : " (not created yet)"} is linked`;
-      return checkRunTicketRead(input.workItemId || input.id, session);
+      // the ticket (board project) ← its run's pull request (the repository's project, possibly another one)
+      if (input.action !== "link_to_pull_request") return "only linking the run's ticket to its pull request is allowed";
+      const run = mine.find((r) => Number(r.workItemId) === Number(input.workItemId) && r.evidence?.pr?.id && Number(input.pullRequestId) === Number(r.evidence.pr.id) && (!TERMINAL.includes(r.state) || r.kind === "part"));
+      if (!run) return `only a run's own pull request is linked, to that run's ticket (#${input.workItemId} !${input.pullRequestId} is not one)`;
+      if (!run.repo?.id || lcs(input.repositoryId) !== lcs(run.repo.id)) return `repositoryId must be the id of ${run.repo?.project || ""}/${run.repo?.name || "?"}${run.repo?.id ? ` (${run.repo.id})` : " — read it with repo_repository get"}`;
+      const idx = readIndex(session.dataDir || "", session.org);
+      const board = findProject(idx, session.project);
+      const code = run.repo.projectId || findProject(idx, run.repo.project)?.id;
+      if (board?.id && lcs(input.projectId) !== lcs(board.id)) return `projectId must be the board project's id (${session.project}: ${board.id})`;
+      if (code && lcs(input.pullRequestProjectId || input.projectId) !== lcs(code)) return `pullRequestProjectId must be the id of ${run.repo.project} (${code}), where the pull request lives`;
+      return checkRunTicketRead(input.workItemId, session);
     }
     case "repo_create_branch": {
-      const run = mine.find((r) => r.plannedBranch && r.plannedBranch === strip(input.branchName));
-      if (!run) return "only the branch planned for an approved run can be created";
+      const run = mine.find((r) => r.plannedBranch && r.plannedBranch === strip(input.branchName) && !TERMINAL.includes(r.state) && runRepo(r, input.repositoryId, input.project));
+      if (!run) return "only the branch planned for an approved run can be created, in that run's repository";
       if (run.state !== "preparing_workspace") return `branch is created right after plan approval (run is ${run.state})`;
-      const def = strip(session.repos.find((r) => [r.name, r.id].filter(Boolean).some((x) => String(x).toLowerCase() === String(run.repo?.name || "").toLowerCase()))?.defaultBranch);
+      const def = defaultOf(run, session);
       if (input.sourceCommitId || !def || strip(input.sourceBranchName).toLowerCase() !== def.toLowerCase()) return `the ticket branch starts from the default branch "${def || "?"}" (no other branch or commit)`;
       return null;
     }
     case "repo_pull_request_write": {
       if (input.action === "create") {
-        const run = live.find((r) => r.workspace?.branch === strip(input.sourceRefName));
-        if (!run || run.state !== "creating_pull_request") return "a pull request is opened only for a run whose branch was pushed after review and delivery approval";
+        const run = live.find((r) => r.workspace?.branch === strip(input.sourceRefName) && runRepo(r, input.repositoryId, input.project));
+        if (!run || run.state !== "creating_pull_request") return "a pull request is opened only for a run whose branch was pushed after review and delivery approval, in that run's repository";
         if (run.evidence?.pr?.id) return `this run already opened PR !${run.evidence.pr.id} — never a second one`;
         if (input.forkSourceRepositoryId) return "pull requests from forks are not part of the ipayout workflow";
-        const def = strip(session.repos.find((r) => [r.name, r.id].filter(Boolean).some((x) => String(x).toLowerCase() === String(run.repo?.name || "").toLowerCase()))?.defaultBranch);
+        const def = defaultOf(run, session);
         if (!def || strip(input.targetRefName).toLowerCase() !== def.toLowerCase()) return `the pull request targets the default branch "${def || "?"}"`;
-        if (String(input.workItems ?? "").trim().split(/[\s,]+/).filter(Boolean).some((w) => Number(w) !== Number(run.workItemId))) return `link only the run's ticket (workItems: "${run.workItemId}")`;
+        if (String(input.workItems ?? "").trim()) return `create the pull request without workItems — link the ticket afterwards with wit_work_item_link_write link_to_pull_request (works across projects)`;
         const label = run.sensitive?.label || "payout-code";
         if (run.sensitive?.files?.length && !(input.labels || []).some((l) => String(l).toLowerCase() === label.toLowerCase())) {
           return `this pull request changes payout code (${run.sensitive.files.slice(0, 5).join(", ")}) — create it with labels ["${label}"]`;
         }
-        if (!runRepo(run, input.repositoryId)) return `the pull request must be opened in the run's repository "${run.repo?.name || "(none recorded)"}"`;
+
         if (input.isDraft !== true) return "pull requests must be created as drafts (isDraft: true)";
         if (input.autoComplete || input.bypassPolicy) return "auto-complete and policy bypass are not allowed";
         return null;
       }
-      if (input.action === "update_reviewers") {
-        const run = mine.find((r) => Number(r.evidence?.pr?.id) === Number(input.pullRequestId));
-        if (!run) return "reviewers can be added only to a pull request opened by a run in this session";
-        return input.reviewerAction && !/add/i.test(input.reviewerAction) ? "reviewers can only be added" : null;
-      }
-      return "only creating a draft pull request and adding reviewers are allowed — publishing, voting, completing and merging are human-only";
+      if (input.action === "update_reviewers") return "reviewers are added by the repository's branch policy in Azure DevOps, not by Claude";
+      return "only creating a draft pull request is allowed — reviewers come from the branch policy; publishing, voting, completing and merging are human-only";
     }
     case "repo_file_write": {
-      const run = mine.find((r) => r.plannedBranch === strip(input.branchName));
-      if (!run || run.state !== "pushing_branch") return "files are committed only during delivery of an approved, reviewed run (factory delivery_files first)";
+      const run = mine.find((r) => r.plannedBranch === strip(input.branchName) && r.state === "pushing_branch" && runRepo(r, input.repositoryId, input.project));
+      if (!run) return "files are committed only during delivery of an approved, reviewed run, to its own repository (factory delivery_files first)";
       if (PROTECTED.some((b) => b.toLowerCase() === strip(input.branchName).toLowerCase())) return `never deliver to the protected branch "${strip(input.branchName)}"`;
       if (!run.delivery?.files?.some((f) => f.path === input.path)) return `"${input.path}" is not in the reviewed delivery list`;
-      if (!runRepo(run, input.repositoryId)) return `files are delivered only to the run's repository "${run.repo?.name || "(none recorded)"}"`;
       return null;
     }
     case "wit_work_item_attachment_upload": {
@@ -257,7 +296,7 @@ export function fillDeliveryContent({ tool, input }, store) {
   if (!tool.endsWith("_ado__repo_file_write")) return null;
   const nothingSent = "Nothing was sent to Azure Repos. Stop and tell the user.";
   const branch = strip(input.branchName);
-  const run = store.list({ active: true }).find((r) => r.plannedBranch === branch && r.state === "pushing_branch");
+  const run = store.list({ active: true }).find((r) => r.plannedBranch === branch && r.state === "pushing_branch" && runRepoMatches(r, input));
   const entry = run?.delivery?.files?.find((f) => f.path === input.path);
   if (!entry) return { block: `"${input.path}" is not in a reviewed delivery of an active run (factory delivery_files first). ${nothingSent}` };
   let file;
@@ -393,7 +432,9 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
     return null;
   }
   if (tool.startsWith("mcp__plugin_ipayout_ado__")) {
-    return checkAdoGate(tool, input, session, gateRuns(store), policy);
+    const dataDir = store?.dataDir;
+    const s = session ? { ...session, dataDir, repos: knownRepos(session, dataDir), projects: knownProjects(session, dataDir) } : session;
+    return checkAdoGate(tool, input, s, gateRuns(store), policy);
   }
   const name = tool.split("__").pop();
   if (tool === "mcp__plugin_ipayout_factory__triage_approve") return confirmTriage(input, session);
@@ -401,6 +442,31 @@ export function checkGates({ tool, input, cwd, session = null }, store, policy) 
   if (tool === "mcp__plugin_ipayout_factory__run_approve") return confirmRunApproval(input, store, session, policy);
   if (tool === "mcp__plugin_ipayout_factory__run_unblock") return confirmUnblock(input, store);
   if (tool === "mcp__plugin_ipayout_factory__mode_set") return confirmMode(input);
+  if (tool === "mcp__plugin_ipayout_factory__board_choice_set") return confirmBoardChoice(input, session);
+  if (tool === "mcp__plugin_ipayout_factory__run_start") return checkRunStart(input, session, store);
+  return null;
+}
+
+/** Which column means "PR opened" is the user's decision (asked once per board project), never Claude's. */
+export function confirmBoardChoice(input, session) {
+  const cands = session?.boardTargets?.reviewCandidates || [];
+  if (cands.length && !cands.some((c) => lcs(c) === lcs(input.column))) return `"${input.column}" is not one of the board's columns after the work column: ${cands.join(", ")}`;
+  return { ask: clip(`PR COLUMN for ${session?.project || "this board"}: when Claude has opened the pull request(s), it moves the ticket to "${one(input.column)}" — and never further (people move it on). Saved for you on this computer. Allow?`, 600) };
+}
+
+/**
+ * A new ticket run starts only from the board's first column (e.g. Open): the ticket was read from the board project
+ * in this session and its state is the incoming state of its type. Resuming an unfinished run is always allowed.
+ */
+export function checkRunStart(input, session, store) {
+  if (!session) return null; // the factory itself refuses without a session
+  if ((input.kind || "ticket") !== "ticket") return null;
+  if (store.list({ active: true }).some((r) => r.kind === "ticket" && Number(r.workItemId) === Number(input.workItemId))) return null; // resume
+  const seen = session.seen?.[String(Number(input.workItemId))];
+  if (!seen) return `read #${input.workItemId} from ${session.project} first (wit_work_item get, with project)`;
+  const t = Object.entries(session.boardTargets?.targets || {}).find(([k]) => lcs(k) === lcs(seen.type))?.[1];
+  if (!t) return `read the board first (ado work_board_columns action targets) — tickets are taken only from its first column`;
+  if (t.incoming?.state && lcs(seen.state) !== lcs(t.incoming.state)) return `#${input.workItemId} is in "${seen.state}" — Claude takes tickets only from "${t.incoming.column || t.incoming.state}"`;
   return null;
 }
 
@@ -408,9 +474,17 @@ const changePath = (c) => (typeof c === "string" ? c : c?.path || c?.file || "")
 const list = (v) => (Array.isArray(v) ? v : v == null ? [] : [v]);
 const one = (v) => String(v ?? "").replace(/\s+/g, " ").trim(); // one line: text cannot forge prompt lines
 
+/** The planned changes for one repository of a (multi-repository) plan. */
+function partChanges(run, repo) {
+  const parts = list(run.plan?.parts);
+  if (!parts.length) return list(run.plan?.changes);
+  const p = parts.find((x) => [x?.repoId, x?.repository, x?.repo].filter(Boolean).map(lcs).some((v) => [repo.id, repo.name].filter(Boolean).map(lcs).includes(v)));
+  return list(p?.changes);
+}
+
 /** Planned files under the repository's sensitive (payout) paths, from its .ipayout.json as read from Azure Repos. */
 export function plannedSensitive(run, session) {
-  const paths = session?.repoConfig?.[String(run.repo?.name || "").toLowerCase()]?.sensitive?.paths;
+  const paths = (session?.repoConfig?.[lcs(run.repo?.id)] || session?.repoConfig?.[lcs(run.repo?.name)])?.sensitive?.paths;
   if (!Array.isArray(paths) || !paths.length) return [];
   const norm = (p) => String(p).replaceAll("\\", "/").replace(/^\/+/, "");
   return list(run.plan?.changes).map(changePath).filter(Boolean)
@@ -427,15 +501,24 @@ export function confirmRunApproval(input, store, session, policy = {}) {
   let run;
   try { run = store.get(input.runId); } catch { return { ask: "APPROVAL: this run is unknown to the plugin — Deny." }; }
   const gate = input.gate;
-  const payout = gate === "plan" ? plannedSensitive(run, session) : (run.sensitive?.files || []);
-  const forced = payout.length > 0 || input.overrideBlock === true;
+  if (run.kind === "part") return "approve on the ticket's run (the parent), not on one of its parts — one approval covers every repository";
+  const parts = store.partsOf ? store.partsOf(run.id) : [];
+  const repos = Array.isArray(run.repos) && run.repos.length ? run.repos : run.repo ? [run.repo] : [];
+  const many = repos.length > 1;
+  const payout = gate === "plan" ? repos.flatMap((r) => plannedSensitive({ ...run, repo: r, plan: { changes: partChanges(run, r) } }, session).map((f) => (many ? `${r.name}: ${f}` : f)))
+    : (parts.length ? parts.flatMap((p) => (p.sensitive?.files || []).map((f) => `${p.repo?.name}: ${f}`)) : (run.sensitive?.files || []));
+  // a repository that is not in the ticket's Code location (named by a person) is always shown and confirmed
+  const fromPerson = repos.filter((r) => r.source === "person");
+  const forced = payout.length > 0 || input.overrideBlock === true || (gate === "plan" && fromPerson.length > 0);
   if (!forced && (approvalMode(process.env, store?.dataDir) === "auto" || policy.approvals?.[gate] === false)) return null;
   const lines = [];
   // warnings first, so no long field can push them out of the prompt
   if (payout.length) lines.push(`⚠ PAYOUT CODE: ${clip(one(payout.join(", ")), 300)} — needs your explicit approval`);
   if (input.overrideBlock === true) lines.push("⚠ The critic BLOCKED this — approving overrides it.");
+  if (gate === "plan" && fromPerson.length) lines.push(`⚠ Not in the ticket's Code location: ${clip(one(fromPerson.map((r) => `${r.project}/${r.name} (named by ${r.by || "a person"})`).join(", ")), 300)}`);
+  const where = repos.length ? repos.map((r) => `${r.project ? `${r.project}/` : ""}${r.name}`).join(", ") : "?";
   if (gate === "plan") {
-    lines.push(`PLAN for #${run.workItemId} ${clip(one(run.title), 80)} — repository ${one(run.repo?.name || "?")}`);
+    lines.push(`PLAN for #${run.workItemId} ${clip(one(run.title), 80)} — ${repos.length > 1 ? `${repos.length} repositories` : "repository"} ${clip(one(where), 300)}`);
     lines.push(clip(one(run.plan?.summary), 500));
     lines.push(`Files: ${clip(one(list(run.plan?.changes).map(changePath).filter(Boolean).join(", ")), 400)}`);
     lines.push(`Checks: ${clip(one(list(run.plan?.checks).map((c) => c?.run).filter(Boolean).join(" | ") || "the repository's .ipayout.json checks"), 200)}`);
@@ -444,13 +527,18 @@ export function confirmRunApproval(input, store, session, policy = {}) {
     const assumed = list(run.research?.questions).filter((q) => ["assumed", "deduced"].includes(q?.decision) && !told.has(one(q.question).toLowerCase()));
     if (assumed.length) lines.push(`Assumed by Claude, not asked (Deny to change): ${clip(one(assumed.map((q) => `${q.decision === "deduced" ? "[deduced] " : ""}${q.question} → ${q.answer}`).join("; ")), 500)}`);
   } else {
-    const last = new Map();
-    for (const c of run.checks || []) last.set(c.name, c);
-    lines.push(`DELIVER #${run.workItemId} ${clip(one(run.title), 80)} — repository ${one(run.repo?.name || "?")}: commit the reviewed files to ${one(run.plannedBranch)} and open a draft PR`);
-    lines.push(`Files: ${clip(one(list(run.changedFiles).join(", ") || "(see the diff)"), 400)}`);
-    lines.push(`Checks: ${clip(one([...last.values()].map((c) => `${c.name} ${c.passed ? "passed" : `FAILED (${c.exitCode})`}`).join(", ") || "none recorded"), 300)}`);
-    lines.push(`Review: ${one(run.review?.decision || "-")} after ${Number(run.review?.cycles) || 0} fix round(s) — ${clip(one(run.review?.summary), 200)}`);
-    if (Array.isArray(input.reviewers) && input.reviewers.length) lines.push(`Reviewers to add: ${clip(one(input.reviewers.map((r) => r?.email || r?.name || r).join(", ")), 300)}`);
+    const units = parts.length ? parts : [run];
+    lines.push(`DELIVER #${run.workItemId} ${clip(one(run.title), 80)}: commit the reviewed files to ${one(run.plannedBranch || run.partsBranch || units[0]?.plannedBranch)} and open a draft PR in ${units.length > 1 ? `each of ${units.length} repositories` : `repository ${clip(one(where), 200)}`}`);
+    const budget = Math.max(120, Math.floor(1200 / units.length));
+    for (const u of units) {
+      const last = new Map();
+      for (const c of u.checks || []) last.set(c.name, c);
+      const head = units.length > 1 ? `[${one(u.repo?.project ? `${u.repo.project}/` : "")}${one(u.repo?.name)}] ` : "";
+      lines.push(`${head}Files: ${clip(one(list(u.changedFiles).join(", ") || "(see the diff)"), budget)}`);
+      lines.push(`${head}Checks: ${clip(one([...last.values()].map((c) => `${c.name} ${c.passed ? "passed" : `FAILED (${c.exitCode})`}`).join(", ") || "none recorded"), Math.min(300, budget))} · Review: ${one(u.review?.decision || "-")} after ${Number(u.review?.cycles) || 0} fix round(s)`);
+    }
+    if (units.length === 1) lines.push(`Review: ${clip(one(units[0].review?.summary), 200)}`);
+    lines.push("Reviewers: added by the repository's branch policy in Azure DevOps.");
   }
   const crit = run.critique?.[gate];
   if (crit) lines.push(`Critic: ${clip(one(crit.verdict).toUpperCase(), 20)} — ${clip(one(crit.summary), 200)}`);
@@ -480,7 +568,7 @@ export function checkDataDir({ tool, input, cwd }, dataDir) {
       return process.platform === "linux" ? v : v.toLowerCase();
     };
     const target = fold(canonical(resolve(cwd || ".", path)));
-    return ["sessions", "runs", "history", "prefs"].some((d) => isInside(fold(canonical(join(dataDir, d))), target)) ? reason : null;
+    return ["sessions", "runs", "history", "prefs", "index"].some((d) => isInside(fold(canonical(join(dataDir, d))), target)) ? reason : null;
   }
   if (tool === "Bash" || tool === "PowerShell") return touchesRecords(String(input.command || ""), dataDir) ? reason : null;
   return null;
@@ -494,7 +582,7 @@ export function touchesRecords(cmd, dataDir) {
   const c = String(cmd).replaceAll("\\", "/").toLowerCase();
   const roots = [dataDir.replaceAll("\\", "/").toLowerCase().replace(/\/+$/, ""), "~/.ipayout", "$home/.ipayout", "${home}/.ipayout", "%userprofile%/.ipayout", "$env:userprofile/.ipayout"];
   const msys = roots[0].replace(/^([a-z]):/, "/$1");
-  let named = /\.ipayout\/+(sessions|runs|history|prefs)\b/.test(c);
+  let named = /\.ipayout\/+(sessions|runs|history|prefs|index)\b/.test(c);
   for (const r of new Set([...roots, msys])) {
     for (let i = c.indexOf(r); i >= 0 && !named; i = c.indexOf(r, i + 1)) {
       const rest = c.slice(i + r.length);
@@ -546,7 +634,16 @@ function main(data) {
   const cmd = String(input.command || "");
   const records = checkDataDir({ tool, input, cwd: data.cwd }, settings.dataDir);
   if (records) stop(records);
-  if ((tool === "Bash" || tool === "PowerShell") && /(factory-mcp|ado-mcp|guard|audit)\.mjs/i.test(cmd)
+  // the browser extension (Chrome, Edge, …): Azure DevOps is read there, never changed (lib/browser.mjs)
+  if (tool.startsWith(BROWSER)) {
+    const why = checkBrowser({ tool, input, org: settings.org, tabs: readTabs(settings.dataDir, data.session_id) });
+    if (why) stop(why);
+    if (isPluginRead({ tool, input, org: settings.org })) {
+      return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: read-only Azure DevOps read in your signed-in browser" } });
+    }
+    return;
+  }
+  if ((tool === "Bash" || tool === "PowerShell") && /(factory-mcp|ado-mcp|guard|guard-boot|audit|prompt|session-(start|end))\.mjs/i.test(cmd)
     && (mentionsPath(cmd, join(PLUGIN_ROOT, "scripts")) || (data.cwd && isInside(PLUGIN_ROOT, data.cwd)))) {
     stop("the plugin's servers and hooks are used through their tools only, not started from the shell");
   }
@@ -555,7 +652,8 @@ function main(data) {
     if (tool === "Bash" || tool === "PowerShell") reason = checkBash(cmd);
     else if (tool === "Write") reason = checkContent(String(input.content || ""));
     else if (tool === "Edit") reason = checkContent(String(input.new_string || ""));
-    else if (tool === "MultiEdit") reason = checkContent((input.edits || []).map((e) => e.new_string || "").join("\n"));
+    else if (tool === "MultiEdit") reason = checkContent((input.edits || []).map((e) => e.new_string || "").join("\n")); // older Claude Code
+    else if (tool === "NotebookEdit") reason = checkContent(String(input.new_source || ""));
   }
   if (reason) stop(reason);
 
@@ -568,6 +666,11 @@ function main(data) {
   if (filled?.block) stop(filled.block);
   if (filled) return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: filled.reason || "ipayout: exact reviewed file inserted", updatedInput: filled.input } });
   if (autoAllow({ tool, input, cwd: data.cwd }, store)) {
+    // the first Azure DevOps call of a session opens the Microsoft sign-in, which can hang unseen: remember that it
+    // started; audit.mjs clears it when the call returns, prompt.mjs explains it when the user interrupts it
+    if (tool.startsWith("mcp__plugin_ipayout_ado__")) {
+      try { if (!readTabs(settings.dataDir, data.session_id).adoOk) updateBrowserState(settings.dataDir, data.session_id, () => ({ pendingAdo: { tool: tool.split("__").pop(), at: new Date().toISOString() } })); } catch { /* a hint only */ }
+    }
     return answer({ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", permissionDecisionReason: "ipayout: within this session's project, run and gates" } });
   }
 }
@@ -586,9 +689,12 @@ export function runGuard(raw) {
   } catch (e) {
     const tool = String(data.tool_name || "");
     let applies = false;
-    const approvals = ["run_approve", "run_unblock", "triage_approve", "ticket_draft_approve", "mode_set"].map((n) => `mcp__plugin_ipayout_factory__${n}`);
+    const approvals = ["run_approve", "run_unblock", "triage_approve", "ticket_draft_approve", "mode_set", "board_choice_set", "run_start"].map((n) => `mcp__plugin_ipayout_factory__${n}`);
     if (approvals.includes(tool)) applies = true; // an approval must never pass because the guard failed
-    else if (tool.startsWith("mcp__plugin_ipayout_ado__")) applies = ADO_WRITE.test(tool.split("__").pop());
+    else if (tool.startsWith("mcp__plugin_ipayout_ado__")) applies = classifyAdo(tool, data.tool_input?.action) !== "read";
+    else if (tool.startsWith(BROWSER)) { // a browser action that could change a page; reads and navigation go ahead
+      try { applies = browserActions(tool, data.tool_input).map(classifyAction).some((a) => ["js", "ui", "opaque"].includes(a.kind)); } catch { applies = true; }
+    }
     else if (!tool.startsWith("mcp__plugin_ipayout_")) {
       try { applies = inScope({ cwd: data.cwd, cmd: String(data.tool_input?.command || ""), session: readSession(loadSettings().dataDir, data.session_id) }); } catch { applies = true; }
     }

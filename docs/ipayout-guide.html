@@ -226,6 +226,9 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 .perm { border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent); background: var(--warn-soft); border-radius: 10px; padding: 12px 14px; display: grid; gap: 8px; }
 .perm h5 { margin: 0; font: 700 13.5px/1.3 var(--f-body); }
 .perm pre { margin: 0; white-space: pre-wrap; font: 12.5px/1.55 var(--f-mono); color: var(--fg); }
+.screenshot { margin: 14px 0 4px; }
+.screenshot img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(16,24,40,.08); background: #fff; }
+.screenshot figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
 .mini { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mini td { padding: 5px 6px; border-bottom: 1px solid var(--line-soft); }
 .mini tr:last-child td { border-bottom: 0; }
@@ -259,7 +262,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 
 <header class="top">
   <div class="top-inner">
-    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v5.11.0</span></div>
+    <div class="eyebrow">ipayout · Claude plugin <span class="badge">v6.0.0</span></div>
     <h1>Install and use guide</h1>
     <p class="lead">Pick an Azure Boards ticket. Claude plans, codes, tests and opens a reviewed <strong>draft pull request</strong>. You approve; a person merges.</p>
     <ul class="facts">
@@ -278,17 +281,17 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
         <li><a href="#overview">How it works</a></li>
         <li><a href="#requirements">What you need</a></li>
         <li><a href="#install">Install</a>
-          <ol><li><a href="#step-tools">Node.js and Git</a></li><li><a href="#step-plugin">Add the plugin</a></li><li><a href="#step-settings">Two settings</a></li><li><a href="#step-setup">Run setup</a></li></ol></li>
+          <ol><li><a href="#step-tools">Node.js and Git</a></li><li><a href="#step-plugin">Add the plugin</a></li><li><a href="#step-settings">Settings</a></li><li><a href="#step-browser">Browser extension</a></li><li><a href="#step-setup">Run setup</a></li></ol></li>
         <li><a href="#session">Every day</a>
           <ol><li><a href="#day-start">Start and sign in</a></li><li><a href="#day-pick">Pick a ticket</a></li><li><a href="#day-allow">Click Allow twice</a></li></ol></li>
         <li><a href="#commands">Commands</a>
           <ol><li><a href="#cmd-daily">Every day</a></li><li><a href="#cmd-board">Board</a></li><li><a href="#cmd-more">Reviews and runs</a></li><li><a href="#cmd-settings">Setup and settings</a></li></ol></li>
         <li><a href="#board">Your board</a>
-          <ol><li><a href="#board-moves">When tickets move</a></li><li><a href="#board-missing">Missing columns</a></li></ol></li>
+          <ol><li><a href="#board-moves">When tickets move</a></li><li><a href="#board-merge">When you merge</a></li><li><a href="#board-missing">Missing columns</a></li></ol></li>
         <li><a href="#work-mode">Work mode</a>
           <ol><li><a href="#mode-table">ask or deduce</a></li><li><a href="#mode-always">Always yours</a></li></ol></li>
         <li><a href="#write-ticket">Good tickets</a>
-          <ol><li><a href="#ticket-parts">What to write</a></li><li><a href="#ticket-new">/ipayout:new and template</a></li></ol></li>
+          <ol><li><a href="#ticket-parts">What to write</a></li><li><a href="#ticket-questions">When Claude asks</a></li><li><a href="#ticket-new">/ipayout:new and template</a></li></ol></li>
         <li><a href="#trouble">Troubleshooting</a></li>
         <li><a href="#admin">For admins</a>
           <ol><li><a href="#admin-list">Checklist</a></li><li><a href="#admin-json">.ipayout.json</a></li><li><a href="#admin-managed">Install for everyone</a></li></ol></li>
@@ -321,16 +324,16 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
     <section id="overview">
       <h2><span class="num">01</span>How it works</h2>
       <ol class="journey" id="journey">
-        <li><b><code>/ipayout:start</code></b><span>Sign in, pick the project</span></li>
-        <li><b>Pick a ticket</b><span>One click — best one first</span></li>
-        <li><b>Claude researches</b><span>Asks only critical questions</span></li>
-        <li><b>Approve the plan</b><span>One click</span></li>
+        <li><b><code>/ipayout:start</code></b><span>Read Azure DevOps in your browser, open the ticket board</span></li>
+        <li><b>Pick a ticket</b><span>From Open — best one first</span></li>
+        <li><b>Claude researches</b><span>If in doubt, it asks</span></li>
+        <li><b>Approve the plan</b><span>One click → ticket to Development</span></li>
         <li><b>Claude builds</b><span>Code, tests, independent review</span></li>
-        <li><b>Approve delivery</b><span>One click → draft pull request</span></li>
-        <li><b>Ticket → PR</b><span>Moves on your board by itself</span></li>
-        <li><b>A person merges</b><span>Ticket → Done</span></li>
+        <li><b>Approve delivery</b><span>One click → a draft PR per repository</span></li>
+        <li><b>Ticket → PR column</b><span>When every PR is open</span></li>
+        <li><b>People take over</b><span>Review, merge, move the ticket on</span></li>
       </ol>
-      <p class="side" id="limits">You decide in steps 2, 4 and 6. Claude never merges, deletes or touches other projects.</p>
+      <p class="side" id="limits">You decide in steps 2, 4 and 6. Claude never merges, never moves a ticket past the PR column, and changes only the repositories named in the ticket.</p>
     </section>
 
     <!-- 2 -->
@@ -338,9 +341,10 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <h2><span class="num">02</span>What you need</h2>
       <ul class="need">
         <li><strong>Claude desktop app</strong> (or Claude Code in a terminal / VS Code), kept up to date.</li>
-        <li><strong>Azure DevOps work account</strong> with access to your project.</li>
+        <li><strong>Azure DevOps work account</strong> with access to the ticket board and the code.</li>
         <li><strong>Node.js and Git</strong> — <code>/ipayout:setup</code> can install them.</li>
-        <li><strong>Your default web browser</strong> — the Microsoft sign-in opens there. No passwords or tokens.</li>
+        <li><strong>Chrome or Edge</strong> with the <strong>Claude browser extension</strong> — Claude reads your projects and board there, where you are already signed in. Required.</li>
+        <li>The Microsoft sign-in for changes opens in the same browser. No passwords or tokens.</li>
       </ul>
     </section>
 
@@ -351,7 +355,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <div class="parts">
         <details class="part" id="step-tools"><summary><span class="step-n">1</span>Node.js and Git<span class="hint">or let setup do it</span></summary>
           <div class="body">
-            <p>Skip this if you like — step 4 offers to install them. Otherwise run one line:</p>
+            <p>Skip this if you like — step 5 offers to install them. Otherwise run one line:</p>
             <div class="table-wrap"><table class="os">
               <tbody>
                 <tr><td>Windows (PowerShell)</td><td><code>winget install --id OpenJS.NodeJS.LTS -e; winget install --id Git.Git -e</code></td></tr>
@@ -369,17 +373,33 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
 /plugin install ipayout@ipayout-tools</code></pre></div>
           </div>
         </details>
-        <details class="part" id="step-settings"><summary><span class="step-n">3</span>Two settings<span class="hint">organization, work mode</span></summary>
+        <details class="part" id="step-settings"><summary><span class="step-n">3</span>Settings<span class="hint">organization, work mode</span></summary>
           <div class="body">
             <ul>
               <li><strong>Azure DevOps organization</strong>: the part after <code>dev.azure.com/</code> — for i-payout: <code>i-payout</code>.</li>
               <li><strong>Work mode</strong>: keep <code>ask</code>.</li>
+              <li>Optional: <strong>Ticket board project</strong>, <strong>PR column</strong>, <strong>Work column</strong> — only if your admin gives you the values. Empty is fine.</li>
             </ul>
+            <figure class="screenshot">
+              <img src="data:image/webp;base64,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" width="1560" height="673" loading="lazy" alt="Azure DevOps open in the browser at dev.azure.com/i-payout/, showing the i-payout organization and its project TestProject.">
+              <figcaption>Azure DevOps in the browser. The organization is in the address bar after <code>dev.azure.com/</code>, here <code>i-payout</code>. The projects listed are the ones <code>/ipayout:start</code> lets you pick.</figcaption>
+            </figure>
             <p>Then quit Claude fully and open it again (Windows: right-click its icon near the clock → Quit; macOS: Cmd+Q).</p>
           </div>
         </details>
-        <details class="part" id="step-setup"><summary><span class="step-n">4</span>Run <code>/ipayout:setup</code><span class="hint">wait for Ready</span></summary>
-          <div class="body"><p>Type it in Claude. It checks and fixes everything, and ends with <strong>Ready</strong>.</p></div>
+        <details class="part" id="step-browser"><summary><span class="step-n">4</span>Claude browser extension<span class="hint">Chrome or Edge · required</span></summary>
+          <div class="body">
+            <ol>
+              <li>Open <a href="https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn">Claude in the Chrome Web Store</a> in the browser you use for Azure DevOps. <strong>Edge</strong>: <em>Allow extensions from other stores</em> → <em>Allow</em> → <em>Get</em>. <strong>Chrome</strong>: <em>Add to Chrome</em>.</li>
+              <li>Pin it, click it and sign in with the <strong>same Claude account</strong>.</li>
+              <li>In Claude type <code>/chrome</code> and turn on <strong>Enabled by default</strong>.</li>
+              <li>Open <code>https://dev.azure.com/&lt;your organization&gt;</code> once and sign in with your work account.</li>
+            </ol>
+            <p>Claude only <strong>reads</strong> Azure DevOps in the browser; changes go through the Microsoft sign-in and your approvals.</p>
+          </div>
+        </details>
+        <details class="part" id="step-setup"><summary><span class="step-n">5</span>Run <code>/ipayout:setup</code><span class="hint">wait for Ready</span></summary>
+          <div class="body"><p>Type it in Claude. It checks and fixes everything — including the browser extension — and ends with <strong>Ready</strong>.</p></div>
         </details>
       </div>
     </section>
@@ -390,13 +410,13 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <p class="sub">Three steps per ticket.</p>
       <div class="parts">
         <details class="part" id="day-start"><summary><span class="step-n">1</span>Type <code>/ipayout:start</code></summary>
-          <div class="body"><p>Sign in with your work account in the browser (only for this session) and pick the project.</p></div>
+          <div class="body"><p>Claude opens your Azure DevOps organization in your browser and reads your projects there — no sign-in. Pick the ticket board project. The first time, Claude also lists your repositories (it only reads). When work on a ticket starts, a Microsoft sign-in opens once for the session.</p></div>
         </details>
         <details class="part" id="day-pick"><summary><span class="step-n">2</span>Pick a ticket</summary>
-          <div class="body"><p>From a short list, best one first — or <strong>New ticket</strong> in your own words.</p></div>
+          <div class="body"><p>From the board's first column (e.g. <strong>Open</strong>), best one first — or <strong>New ticket</strong> in your own words.</p></div>
         </details>
         <details class="part" id="day-allow"><summary><span class="step-n">3</span>Click Allow twice</summary>
-          <div class="body"><p>Once for the plan, once for the delivery. Not sure what's next? Type <code>/ipayout:help</code>.</p></div>
+          <div class="body"><p>Once for the plan, once for the delivery — also when the ticket changes several repositories. Not sure what's next? Type <code>/ipayout:help</code>.</p></div>
         </details>
       </div>
     </section>
@@ -408,8 +428,8 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <div class="parts">
         <details class="part" id="cmd-daily"><summary>Every day<span class="hint">start, ticket, new, help</span></summary>
           <div class="body"><div class="table-wrap"><table><tbody>
-            <tr><td><code>/ipayout:start</code></td><td>Sign in, pick the project and a ticket.</td></tr>
-            <tr><td><code>/ipayout:ticket 123</code></td><td>Ticket → tested, reviewed draft pull request.</td></tr>
+            <tr><td><code>/ipayout:start</code></td><td>Read Azure DevOps in your browser, pick the project and a ticket.</td></tr>
+            <tr><td><code>/ipayout:ticket 123</code></td><td>Ticket → a tested, reviewed draft pull request per repository.</td></tr>
             <tr><td><code>/ipayout:new &lt;change&gt;</code></td><td>Create a ticket from your words, then build it.</td></tr>
             <tr><td><code>/ipayout:help</code></td><td>What to do next.</td></tr>
           </tbody></table></div></div>
@@ -417,7 +437,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
         <details class="part" id="cmd-board"><summary>Board<span class="hint">board, board-setup, triage</span></summary>
           <div class="body"><div class="table-wrap"><table><tbody>
             <tr><td><code>/ipayout:board</code></td><td>What needs attention: your tickets, open pull requests.</td></tr>
-            <tr><td><code>/ipayout:board-setup</code></td><td>Add a missing Doing or PR column.</td></tr>
+            <tr><td><code>/ipayout:board-setup</code></td><td>Add a missing work or PR column.</td></tr>
             <tr><td><code>/ipayout:triage</code></td><td>Fix ticket states that look wrong.</td></tr>
           </tbody></table></div></div>
         </details>
@@ -428,9 +448,10 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
             <tr><td><code>/ipayout:history</code></td><td>Who changed what, and why.</td></tr>
           </tbody></table></div></div>
         </details>
-        <details class="part" id="cmd-settings"><summary>Setup and settings<span class="hint">setup, mode, admin</span></summary>
+        <details class="part" id="cmd-settings"><summary>Setup and settings<span class="hint">setup, index, mode, admin</span></summary>
           <div class="body"><div class="table-wrap"><table><tbody>
             <tr><td><code>/ipayout:setup</code></td><td>Install and check everything.</td></tr>
+            <tr><td><code>/ipayout:index</code></td><td>List all repositories you can access, one line about each.</td></tr>
             <tr><td><code>/ipayout:mode</code></td><td>ask (default) or deduce — how much Claude asks.</td></tr>
             <tr><td><code>/ipayout:admin</code></td><td>Company setup checklist.</td></tr>
           </tbody></table></div></div>
@@ -441,20 +462,24 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
     <!-- 6 -->
     <section id="board">
       <h2><span class="num">06</span>Your board</h2>
-      <p class="sub">Claude follows your team board: <strong>Open → Doing → PR → Done</strong>.</p>
+      <p class="sub">Claude moves a ticket only <strong>Open → work column → PR column</strong>. People do the rest.</p>
       <div class="parts">
         <details class="part" id="board-moves"><summary>When tickets move</summary>
           <div class="body"><div class="table-wrap"><table>
             <tbody>
-              <tr><td>Claude starts work</td><td><strong>Doing</strong> (its state, e.g. Development)</td></tr>
-              <tr><td>The pull request opens</td><td><strong>PR</strong> (its state, e.g. Code Review)</td></tr>
-              <tr><td>A person merges it</td><td><strong>Done</strong> — keep “Complete associated work items” checked</td></tr>
+              <tr><td>A person adds a ticket</td><td>First column (e.g. <strong>Open</strong>) — Claude takes tickets only from here</td></tr>
+              <tr><td>You approve the plan</td><td>Work column (e.g. <strong>Development</strong>)</td></tr>
+              <tr><td>Every pull request is open</td><td>PR column (e.g. <strong>DEV Testing</strong>)</td></tr>
+              <tr><td>Later</td><td>People move it. Claude never moves a ticket further, back or to Done.</td></tr>
             </tbody>
           </table></div>
-          <p>More columns or states? Claude follows them as they are.</p></div>
+          <p>The pull requests are in the code's project. You see and move the status only on the ticket.</p></div>
+        </details>
+        <details class="part" id="board-merge"><summary>When you merge</summary>
+          <div class="body"><p>In Azure DevOps' Complete dialog, untick <strong>Complete associated work items</strong>. Else Azure DevOps moves the ticket to the last column.</p></div>
         </details>
         <details class="part" id="board-missing"><summary>Missing columns</summary>
-          <div class="body"><p>A board without Doing or PR hides the ticket while Claude works. <code>/ipayout:board-setup</code> adds the column with one click (Team admin rights). Existing columns stay untouched.</p></div>
+          <div class="body"><p>A board without a work or PR column hides the ticket while Claude works. <code>/ipayout:board-setup</code> adds the column with one click (Team admin rights). Existing columns stay untouched. No PR column set? Claude asks you once.</p></div>
         </details>
       </div>
     </section>
@@ -468,8 +493,9 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
           <div class="body"><div class="table-wrap"><table>
             <thead><tr><th></th><th>ask (default)</th><th>deduce</th></tr></thead>
             <tbody>
-              <tr><td>Questions</td><td>Only critical ones (≤ 3)</td><td>At most 2</td></tr>
+              <tr><td>Questions</td><td>If in doubt, Claude asks</td><td>At most 2; Claude decides the rest</td></tr>
               <tr><td>Plan and delivery</td><td>One click each</td><td>Automatic</td></tr>
+              <tr><td>Repository</td><td>Never guessed</td><td>Never guessed</td></tr>
             </tbody>
           </table></div></div>
         </details>
@@ -489,8 +515,11 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
             <li><strong>Goal</strong> — why, for whom.</li>
             <li><strong>What should change</strong> — with exact values.</li>
             <li><strong>Acceptance criteria</strong> — checkable lines: “Given a fee of 1.005 USD, then it shows 1.01 USD.” Not “works”.</li>
-            <li>Tag <code>repo:&lt;repository&gt;</code>. A Bug also needs steps, expected and actual.</li>
+            <li><strong>Code location</strong> — one line per repository: <code>Project / Repository</code> (1–5). A Bug also needs steps, expected and actual.</li>
           </ul></div>
+        </details>
+        <details class="part" id="ticket-questions"><summary>When Claude asks</summary>
+          <div class="body"><p>Claude posts all its questions in one ticket comment and @mentions the ticket creator (Azure DevOps emails them). The ticket gets the tag <code>needs-info</code> and stays in Open. Know the answers? Choose <strong>I answer now</strong> in Claude.</p></div>
         </details>
         <details class="part" id="ticket-new"><summary><code>/ipayout:new</code> and template</summary>
           <div class="body"><p><code>/ipayout:new</code> writes tickets this way. Template for the board: <code>plugins/ipayout/templates/ticket-template.md</code>.</p></div>
@@ -505,11 +534,19 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
       <input id="trouble-filter" class="filter" type="search" placeholder="e.g. sign-in, proxy, board" autocomplete="off" aria-label="Search problems">
       <div class="parts" id="trouble-list">
         <details class="part"><summary>ipayout tools missing, “Connection closed”</summary><div class="body"><p>Install Node.js, then quit and reopen Claude.</p></div></details>
-        <details class="part"><summary>No sign-in window</summary><div class="body"><p>Check the taskbar or Dock, then <code>/ipayout:start</code> again.</p></div></details>
+        <details class="part"><summary>Browser extension not connected</summary><div class="body"><p>Type <code>/chrome</code>, turn on <strong>Enabled by default</strong>, then type <em>done</em>. Not installed yet: Install step 4.</p></div></details>
+        <details class="part"><summary>Browser tab shows the Microsoft sign-in page</summary><div class="body"><p>Sign in there with your work account (the tab is in Claude's tab group), then click <strong>Done</strong>.</p></div></details>
+        <details class="part"><summary>Browser signed in with the wrong or a personal account</summary><div class="body"><p>In the Azure DevOps tab: your picture (top right) → <strong>Sign out</strong>, sign in with your work account, then <strong>Done</strong>. Several directories: picture → <strong>Switch directory</strong>.</p></div></details>
+        <details class="part"><summary>Browser closed, or dev.azure.com not allowed</summary><div class="body"><p>Open Edge or Chrome with the Claude icon; allow dev.azure.com when the extension asks; then <strong>Done</strong>.</p></div></details>
+        <details class="part"><summary>Microsoft sign-in stuck, or a different account than the browser</summary><div class="body"><p>Press Esc, type <code>/mcp</code> → <strong>plugin:ipayout:ado</strong> → <strong>Reconnect</strong>, sign in with the same work account as in the browser, run the command again.</p></div></details>
+        <details class="part"><summary>No sign-in window</summary><div class="body"><p>Check the taskbar or Dock. Nothing → press Esc; ipayout shows how to get it back.</p></div></details>
         <details class="part"><summary>“Failed to fetch tenant”, wrong organization</summary><div class="body"><p>Fix the organization setting: the part after <code>dev.azure.com/</code>.</p></div></details>
         <details class="part"><summary>Sign-in needs admin approval (AADSTS65001)</summary><div class="body"><p>Ask your Microsoft Entra admin to approve once.</p></div></details>
         <details class="part"><summary>Personal account (AADSTS50020)</summary><div class="body"><p>Sign in with your work account.</p></div></details>
         <details class="part"><summary>Ticket disappeared from the board</summary><div class="body"><p>Run <code>/ipayout:board-setup</code>.</p></div></details>
+        <details class="part"><summary>Ticket jumped to the last column after the merge</summary><div class="body"><p>Move it back. Next time untick “Complete associated work items” when you complete the pull request.</p></div></details>
+        <details class="part"><summary>Claude does not offer my ticket</summary><div class="body"><p>Claude takes tickets only from the board's first column (e.g. Open). Move it there.</p></div></details>
+        <details class="part"><summary>Claude asks which repository, tag needs-info</summary><div class="body"><p>Add a Code location to the ticket: <code>Project / Repository</code>. New repository? Run <code>/ipayout:index</code>.</p></div></details>
         <details class="part"><summary>Proxy or certificate error</summary><div class="body"><p>Ask IT for the proxy address or the company certificate.</p></div></details>
         <details class="part"><summary>Antivirus blocks a plugin file</summary><div class="body"><p>Ask IT to allow <code>.claude/plugins</code> in your home folder.</p></div></details>
         <details class="part"><summary>“plugin updated … while Claude was running”</summary><div class="body"><p>Quit Claude completely and open it again.</p></div></details>
@@ -522,13 +559,15 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
     <!-- 10 -->
     <section id="admin">
       <h2><span class="num">10</span>For admins</h2>
-      <p class="sub">Once per company. Details: <code>/ipayout:admin</code> and <code>docs/COMPANY_SETUP.md</code>.</p>
+      <p class="sub">Once per company. Details: <code>/ipayout:admin</code> and <code>plugins/ipayout/reference/COMPANY_SETUP.md</code>.</p>
       <div class="parts">
         <details class="part" id="admin-list"><summary>Checklist</summary>
           <div class="body"><ul>
             <li>The organization uses Microsoft Entra ID. If user consent is restricted, approve the sign-in once.</li>
-            <li>Board: run <code>/ipayout:board-setup</code> once per team.</li>
-            <li>Each repository: <code>.ipayout.json</code> on the default branch.</li>
+            <li>Board: first column, work column, PR column. Give users the values for <strong>Ticket board project</strong>, <strong>PR column</strong>, <strong>Work column</strong>, or run <code>/ipayout:board-setup</code>.</li>
+            <li>Each code repository: branch policy <strong>Automatically included reviewers</strong> on the default branch. Claude adds no reviewers.</li>
+            <li>Each repository (optional): <code>.ipayout.json</code> on the default branch.</li>
+            <li>Tell the team: untick “Complete associated work items” when completing a pull request.</li>
           </ul></div>
         </details>
         <details class="part" id="admin-json"><summary><code>.ipayout.json</code><span class="hint">folders, checks, payout code</span></summary>
@@ -570,7 +609,7 @@ footer { max-width: 1180px; margin: 0 auto; padding: 0 24px 48px; color: var(--m
   </main>
 </div>
 
-<footer>ipayout v5.11.0 · More detail: <code>docs/INSTALL.md</code> · Company setup: <code>docs/COMPANY_SETUP.md</code></footer>
+<footer>ipayout v6.0.0 · More detail: <code>docs/INSTALL.md</code> · Company setup: <code>plugins/ipayout/reference/COMPANY_SETUP.md</code></footer>
 
 <script>
 (function () {

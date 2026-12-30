@@ -6,14 +6,21 @@ argument-hint: "[team] [board]"
 
 # /ipayout:board-setup — the board Claude needs
 
-Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md` (**Tickets**). `factory` `session_get`; none → `/ipayout:start`.
+Read `${CLAUDE_PLUGIN_ROOT}/reference/CONVENTIONS.md` (**Tickets**). `factory` `session_get`; none → the `/ipayout:start` procedure in **called by a command** mode, then continue here with `$ARGUMENTS`.
 Always pass `project` = session project. Needs Team or Project Administrator rights to save.
+
+These steps use `ado` (Microsoft's sign-in, once per session): before the first `ado` call of the session →
+`factory` `guidance` `ado-signin-wait`, then `ado` `core_whoami`. Any note `ipayout guidance …` → follow it exactly
+(CONVENTIONS **Guidance**), then continue where you were.
 
 1. **Team and board** — `$ARGUMENTS`, else `ado` `core_list_project_teams` → the default team ("<project> Team"; several
    and no default → AskUserQuestion) → `ado` `work_board_columns` action `list_boards` → the board of the eligible
    work item types (Issues, Stories or Backlog items; several → the one for the requirement level, no question).
-2. **Now** — `work_board_columns` action `targets`: a short table `| Stage | State | Column |` per type — work starts
-   (active), PR opened (review), PR merged (done). Say: "Claude follows this board; more columns and states are fine."
+2. **Now** — `work_board_columns` action `targets`: a short table `| Stage | State | Column |` per type — Claude
+   takes tickets (incoming), plan approved (active), all PRs open and linked (review); the last column (done) only
+   for information. `reviewCandidates` → ask the user once which column means "PR opened" (as in `/ipayout:start`
+   step 6). Say: "Claude follows this board and stops at the PR column; people move tickets on. More columns and
+   states are fine."
 3. **Plan** — `work_board_columns` action `plan`. `problems` → show them and the manual steps (`/ipayout:admin`
    step 3), stop. No `changes` → "Every stage has a column — nothing to change", stop. Otherwise show before → after
    in one line each, and any `skipped` column with its reason.

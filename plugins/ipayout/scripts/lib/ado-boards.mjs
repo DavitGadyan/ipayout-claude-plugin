@@ -1,14 +1,14 @@
 // Used INSIDE Microsoft's Azure DevOps MCP server: lib/ado-hook.mjs puts a small module in place of the server's
 // dist/tools.js that wraps the server's configureAllTools with withBoardTools. The server's own tools are configured
-// unchanged; then two tools for board columns are added that use the server's own signed-in connection — so there is
+// unchanged; then two tools for board columns (and core_whoami) are added that use the server's own signed-in connection — so there is
 // no second sign-in and no token ever leaves the server process:
 //   work_board_columns        (read)  list_boards | get_columns | plan (the plugin's own proposal, with a hash)
 //   work_board_columns_write  (write) apply exactly the plan with that hash: the board is read again first, and
 //                                     nothing is written when it changed; the result is read back and verified.
 // Claude can never send its own column list. If anything here fails, the server's own tools keep working.
 // No top-level await here: this module is part of the server's start (its import order has a cycle back to index.js).
-import { loadConfig } from "./settings.mjs";
-import { boardTargets, describeColumns, planColumns, planHash, verifyColumns } from "./board-columns.mjs";
+import { boardPolicy, loadSettings } from "./settings.mjs";
+import { boardTargets, describeColumns, planColumns, planHash, targetsReport, verifyColumns } from "./board-columns.mjs";
 
 const json = (o) => ({ content: [{ type: "text", text: JSON.stringify(o, null, 2) }] });
 const fail = (message) => ({ content: [{ type: "text", text: `Error: ${message}` }], isError: true });
@@ -24,7 +24,7 @@ export function withBoardTools(serverConfigureAllTools, z) {
 }
 
 /** Read the board and the states of its work item types, and build the plan. */
-export async function readPlan(connection, { project, team, board }, policy = loadConfig()) {
+export async function readPlan(connection, { project, team, board }, policy = boardPolicy(loadSettings(), project)) {
   const work = await connection.getWorkApi();
   const ctx = { project, team };
   const boards = await work.getBoards(ctx);
@@ -41,12 +41,25 @@ export async function readPlan(connection, { project, team, board }, policy = lo
 }
 
 export function registerBoardTools(server, connectionProvider, z) {
+  // who the Microsoft sign-in of THIS server is: compared with the account the browser showed (audit.mjs), so a ticket
+  // is never claimed as one person while the changes are made as another
+  server.tool("core_whoami",
+    "Who is signed in to this Azure DevOps connection (ipayout): {name, email, id} of the Microsoft account the ado MCP uses — the first call opens the Microsoft sign-in. Read-only.",
+    {},
+    async () => {
+      try {
+        const data = await (await connectionProvider()).connect();
+        const u = data?.authenticatedUser || {};
+        const email = u.properties?.Account?.$value || null;
+        return json({ kind: "ipayout-whoami", id: u.id || null, name: u.providerDisplayName || email, email });
+      } catch (e) { return fail(toText(e)); }
+    });
   const base = {
     project: z.string().describe("The Azure DevOps project (the session project)."),
     team: z.string().describe("The team that owns the board, e.g. '<Project> Team' (core_list_project_teams)."),
   };
   server.tool("work_board_columns",
-    "Board columns (ipayout). list_boards: the team's boards. get_columns: a board's columns and their state mappings. targets: per work item type the state (and column) for each stage, decided by the board — active (work starts), review (PR opened), done (PR merged); column null = that state has no column. plan: the plugin's own proposal for the missing Doing/PR columns — keeps every existing column; returns before, after, changes, problems and a hash for work_board_columns_write.",
+    "Board columns (ipayout). list_boards: the team's boards. get_columns: a board's columns and their state mappings. targets: per work item type the state (and column) for each stage, decided by the board — incoming (where Claude takes tickets from, e.g. Open), active (plan approved), review (all PRs open), done (shown only); column null = that state has no column; review null + reviewCandidates = ask the user once which column means 'PR opened'. plan: the plugin's own proposal for the missing Doing/PR columns — keeps every existing column; returns before, after, changes, problems and a hash for work_board_columns_write.",
     { action: z.enum(["list_boards", "get_columns", "targets", "plan"]), ...base, board: z.string().optional().describe("Board name or id (get_columns, plan), e.g. 'Issues', 'Stories', 'Backlog items'.") },
     async ({ action, project, team, board }) => {
       try {
@@ -59,11 +72,7 @@ export function registerBoardTools(server, connectionProvider, z) {
         }
         if (action === "targets") {
           const p = await readPlan(connection, { project, team, board });
-          const hidden = Object.entries(p.targets).flatMap(([t, x]) => ["active", "review"].filter((k) => x[k] && !x[k].column).map((k) => `${t} ${k}: "${x[k].state}" has no column`));
-          return json({
-            kind: "ipayout-board-targets", project, team, board: p.board, targets: p.targets, columns: describeColumns(p.before),
-            next: hidden.length ? `Cards would disappear (${hidden.join("; ")}) — offer /ipayout:board-setup (adds the missing column, one click).` : "Use these states: active when work starts, review when the PR opens; done comes from Azure DevOps when a person merges the PR.",
-          });
+          return json(targetsReport({ project, team, board: p.board, columns: p.before, targets: p.targets }));
         }
         const p = await readPlan(connection, { project, team, board });
         return json({

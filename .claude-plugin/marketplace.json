@@ -6,7 +6,7 @@
     {
       "name": "ipayout",
       "source": "./plugins/ipayout",
-      "description": "Azure Boards ticket → tested, independently reviewed draft PR, through Microsoft's Azure DevOps MCP with your own Microsoft sign-in"
+      "description": "Azure Boards ticket → tested, independently reviewed draft PR. Reads Azure DevOps in your signed-in browser (Chrome/Edge), changes through Microsoft's Azure DevOps MCP with your own Microsoft sign-in"
     }
   ]
 }

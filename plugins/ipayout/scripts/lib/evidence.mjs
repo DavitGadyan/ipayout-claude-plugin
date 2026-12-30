@@ -69,22 +69,38 @@ const strip = (r) => String(r || "").replace(/^refs\/heads\//, "");
 const fieldOf = (o, name) => o?.fields?.[name] ?? null;
 
 /**
+ * Is a call about this run's repository? Repository names repeat across projects, and the parts of one ticket use
+ * the same branch name in several repositories — so the branch alone never identifies a run.
+ */
+export function runRepoMatches(run, input = {}) {
+  const arg = input.repositoryId ?? input.repository;
+  const repo = run.repo || {};
+  if (arg === undefined || arg === null || arg === "") return true; // the ado tools always name the repository; nothing to compare
+  if (repo.id && lc(repo.id) === lc(arg)) return true;
+  if (!repo.name || lc(repo.name) !== lc(arg)) return false;
+  return !input.project || !repo.project || lc(repo.project) === lc(input.project) || (!!repo.projectId && lc(repo.projectId) === lc(input.project));
+}
+
+/**
  * Record what an `ado` MCP write call really did, on the run it belongs to.
  * Returns a short description (for the audit log) or null when the call is not about this run.
  */
 export function capture(run, toolName, input = {}, response) {
   const name = toolName.split("__").pop();
-  const ev = (run.evidence ||= { workItem: [], branch: null, pr: null, reviewers: [], prComments: [] });
+  const ev = (run.evidence ||= { workItem: [], branch: null, pr: null, prComments: [] });
+  ev.workItem ||= [];
+  ev.prComments ||= [];
+  const ownsTicket = run.kind !== "part"; // the parts of a multi-repo ticket never change the ticket themselves
   const objs = responseObjects(response);
   const failed = isError(response);
 
   if (name === "repo_create_branch") {
-    if (strip(input.branchName) !== run.plannedBranch) return null;
+    if (strip(input.branchName) !== run.plannedBranch || !runRepoMatches(run, input)) return null;
     ev.branch = { name: strip(input.branchName), ok: !failed, at: now() };
     return `branch ${ev.branch.name} ${failed ? "FAILED" : "created"}`;
   }
 
-  if (name === "wit_work_item_write" && input.action === "update" && Number(input.id) === Number(run.workItemId)) {
+  if (name === "wit_work_item_write" && input.action === "update" && Number(input.id) === Number(run.workItemId) && ownsTicket) {
     const after = objs.find((o) => o.fields) || null;
     const who = identityOf(fieldOf(after, "System.ChangedBy"));
     if (who && !failed) { ev.actor = who; run.user ||= who.email; } // the signed-in user, as Azure DevOps reports it
@@ -98,7 +114,7 @@ export function capture(run, toolName, input = {}, response) {
     return `ticket #${run.workItemId} ${entry.ok ? `→ ${entry.state} [${entry.tags || ""}]` : "update FAILED"}`;
   }
 
-  if (name === "wit_work_item_comment_write" && Number(input.workItemId) === Number(run.workItemId)) {
+  if (name === "wit_work_item_comment_write" && Number(input.workItemId) === Number(run.workItemId) && ownsTicket) {
     const m = mentionsOf(input, objs, failed);
     ev.workItem.push({ at: now(), ok: !failed, comment: true, commentId: objs.find((o) => o?.id && "text" in o)?.id, stage: run.state, ...(m.asked.length ? { mentioned: m.asked.filter((e) => !m.missed.includes(e)), notMentioned: m.missed } : {}) });
     if (failed) return `ticket #${run.workItemId} comment FAILED`;
@@ -107,7 +123,7 @@ export function capture(run, toolName, input = {}, response) {
     return `ticket #${run.workItemId} comment added`;
   }
 
-  if (name === "repo_file" && run.state === "preparing_workspace" && strip(input.version) === run.plannedBranch) {
+  if (name === "repo_file" && run.state === "preparing_workspace" && strip(input.version) === run.plannedBranch && runRepoMatches(run, input)) {
     if (input.action === "list_directory") {
       const list = objs.find((o) => Array.isArray(o.items));
       if (!list || failed) return null;
@@ -128,7 +144,7 @@ export function capture(run, toolName, input = {}, response) {
     }
   }
 
-  if (name === "repo_file_write" && run.state === "pushing_branch" && strip(input.branchName) === run.plannedBranch) {
+  if (name === "repo_file_write" && run.state === "pushing_branch" && strip(input.branchName) === run.plannedBranch && runRepoMatches(run, input)) {
     ev.filesWritten ||= {};
     // Claude Code runs the tool with the guard's rewritten input and passes that same input to this hook, so this
     // is exactly what went to Azure Repos. Never the local file: a placeholder here was really committed, its hash
@@ -140,20 +156,35 @@ export function capture(run, toolName, input = {}, response) {
   }
 
   if (name === "repo_pull_request_write") {
-    if (input.action === "create" && strip(input.sourceRefName) === run.workspace?.branch) {
+    if (input.action === "create" && strip(input.sourceRefName) === run.workspace?.branch && runRepoMatches(run, input)) {
       const pr = objs.find((o) => o.pullRequestId) || null;
       ev.pr = pr && !failed
         ? { id: pr.pullRequestId, isDraft: pr.isDraft === true, status: pr.status || "active", url: prWebUrl(run, pr.pullRequestId), at: now() }
         : { ok: false, error: JSON.stringify(response).slice(0, 300), at: now() };
       return ev.pr.id ? `PR !${ev.pr.id} created (draft: ${ev.pr.isDraft})` : "PR create FAILED";
     }
-    if (input.action === "update_reviewers" && ev.pr?.id && Number(input.pullRequestId) === ev.pr.id) {
-      ev.reviewers.push({ at: now(), ok: !failed, reviewerIds: input.reviewerIds || [] });
-      return `PR !${ev.pr.id} reviewers ${failed ? "FAILED" : "added"}`;
+  }
+
+  // a PR create whose answer was lost (timeout): the PR may exist. Listing or reading the repository's pull requests
+  // records the one from this run's branch, so a second create is refused instead of opening a duplicate.
+  if (name === "repo_pull_request" && ["list", "get"].includes(input.action) && !failed && run.state === "creating_pull_request" && !ev.pr?.id && run.workspace?.branch) {
+    const found = objs.find((o) => o?.pullRequestId && strip(o.sourceRefName) === run.workspace.branch && (o.status ?? "active") === "active"
+      && (!o.repository?.name || !run.repo?.name || lc(o.repository.name) === lc(run.repo.name)) && (!o.repository?.id || !run.repo?.id || lc(o.repository.id) === lc(run.repo.id)));
+    if (found) {
+      ev.pr = { id: found.pullRequestId, isDraft: found.isDraft === true, status: found.status || "active", url: prWebUrl(run, found.pullRequestId), at: now(), recovered: true };
+      return { what: `PR !${found.pullRequestId} found for ${run.workspace.branch} (created earlier; its answer was lost)`, note: `PR !${found.pullRequestId} already exists for ${run.workspace.branch} — do not create another one; link it to the ticket.` };
     }
   }
 
-  if (name === "repo_pull_request_thread_write" && ev.pr?.id && Number(input.pullRequestId) === ev.pr.id) {
+  // the ticket linked to this run's PR (also across projects: the ticket's board project and the code's project)
+  if (name === "wit_work_item_link_write" && input.action === "link_to_pull_request" && ev.pr?.id && Number(input.pullRequestId) === ev.pr.id
+    && Number(input.workItemId) === Number(run.workItemId) && runRepoMatches(run, { repositoryId: input.repositoryId })) {
+    const already = failed && /already exists|relation already|TF201035/i.test(JSON.stringify(response ?? ""));
+    ev.prLink = { ok: !failed || already, at: now(), ...(already ? { already: true } : {}) };
+    return `ticket #${run.workItemId} ${ev.prLink.ok ? "linked to" : "link FAILED for"} PR !${ev.pr.id}`;
+  }
+
+  if (name === "repo_pull_request_thread_write" && ev.pr?.id && Number(input.pullRequestId) === ev.pr.id && (!input.repositoryId || runRepoMatches(run, input))) {
     ev.prComments.push({ at: now(), ok: !failed, action: input.action });
     return `PR !${ev.pr.id} comment ${failed ? "FAILED" : "added"}`;
   }
@@ -268,7 +299,7 @@ export function captureBoard(session, toolName, input = {}, response, at = now()
   // the board's stages (work starts / PR opened / merged) for the session project, as the plugin's tool computed them
   if (name === "work_board_columns" && ["targets", "plan"].includes(input.action) && !failed) {
     const t = responseObjects(response).find((o) => ["ipayout-board-targets", "ipayout-columns-plan"].includes(o?.kind) && o.targets);
-    if (t && lc(t.project) === lc(session.project)) patch.boardTargets = { team: String(t.team || ""), board: t.board?.name ?? null, targets: t.targets, at };
+    if (t && lc(t.project) === lc(session.project)) patch.boardTargets = { team: String(t.team || ""), board: t.board?.name ?? null, targets: t.targets, ...(Array.isArray(t.reviewCandidates) ? { reviewCandidates: t.reviewCandidates.slice(0, 20) } : {}), at };
   }
   if (name === "work_board_columns_write") {
     const pend = session.pendingColumns;
@@ -285,11 +316,12 @@ export function captureBoard(session, toolName, input = {}, response, at = now()
     }
   }
 
-  // a repository's .ipayout.json as Azure Repos returned it (payout paths for the plan approval prompt)
-  const sessionRepo = (session.repos || []).find((r) => [r.name, r.id].filter(Boolean).some((x) => lc(x) === lc(input.repositoryId || input.repository)));
+  // a repository's .ipayout.json as Azure Repos returned it (payout paths for the plan approval prompt); keyed by the
+  // repository id (names repeat across projects), else by name
+  const sessionRepo = (session.repos || []).find((r) => runRepoMatches({ repo: r }, { repositoryId: input.repositoryId || input.repository, project: input.project }));
   const onDefault = !input.version || lc(String(input.version).replace(/^refs\/heads\//, "")) === lc(String(sessionRepo?.defaultBranch || "").replace(/^refs\/heads\//, ""));
   if (name === "repo_file" && input.action === "get_content" && !failed && sessionRepo && onDefault && /^\/?\.ipayout\.json$/.test(String(input.path || ""))) {
-    const repo = lc(sessionRepo.name);
+    const repo = lc(sessionRepo.id || sessionRepo.name);
     try {
       const conf = JSON.parse(responseTexts(response).join(""));
       if (repo && conf && typeof conf === "object") {
@@ -340,7 +372,8 @@ export function identityOf(v) {
 
 function prWebUrl(run, id) {
   const repo = run.workspace?.repo || run.repo?.name || "";
-  return `https://dev.azure.com/${encodeURIComponent(run.org)}/${encodeURIComponent(run.project)}/_git/${encodeURIComponent(repo)}/pullrequest/${id}`;
+  // the PR lives in the repository's own project (it can differ from the ticket's board project)
+  return `https://dev.azure.com/${encodeURIComponent(run.org)}/${encodeURIComponent(run.repo?.project || run.project)}/_git/${encodeURIComponent(repo)}/pullrequest/${id}`;
 }
 
 /** Was the ticket moved/marked for `stage` according to real responses? */

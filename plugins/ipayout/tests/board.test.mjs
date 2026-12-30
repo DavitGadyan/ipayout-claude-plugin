@@ -148,7 +148,7 @@ test("ticket_draft checks the draft", () => {
   const base = { workItemType: "Task", title: "Add hi page", goal: "Visitors need a greeting", change: "Make a hi page", acceptanceCriteria: ["The page shows Hi"], repo: "demo", assignee: { kind: "me" } };
   for (const [over, re] of [
     [{ workItemType: "Epic" }, /cannot be created/], [{ title: "two\nlines" }, /title/], [{ title: "" }, /title/],
-    [{ repo: "secret-repo" }, /not one of the repositories/], [{ acceptanceCriteria: [] }, /at least one acceptance criterion/],
+    [{ repo: "secret-repo" }, /not in your repository index/], [{ repo: undefined }, /codeLocation is required/], [{ acceptanceCriteria: [] }, /at least one acceptance criterion/],
     [{ areaPath: "Other\\Team" }, /inside the project/], [{ change: `key ${secrets.awsKeyId}` }, /AWS access key/],
     [{ assignee: { kind: "person", value: "Ann" } }, /email/], [{ assignee: { kind: "boss" } }, /assignee.kind/],
   ]) assert.throws(() => call("ticket_draft", { ...base, ...over }), re, JSON.stringify(over));
@@ -157,7 +157,8 @@ test("ticket_draft checks the draft", () => {
   __setSession(CTX);
   draft = call("ticket_draft", base);
   assert.equal(draft.preview.assignee, "dev@contoso.com");
-  assert.ok(draft.preview.fields.some((f) => f.name === "System.Tags" && f.value === "repo:demo"));
+  assert.ok(draft.preview.fields.some((f) => f.name === "System.Description" && /## Code location\n- Payments \/ demo/.test(f.value)), "the Code location section names project and repository");
+  assert.ok(!draft.preview.fields.some((f) => f.name === "System.Tags"), "no repo: tag any more");
 });
 
 let created;
@@ -180,7 +181,7 @@ test("create: only exactly the approved draft, once — also through the real gu
     [{ ...c, fields: [...c.fields, { name: "System.History", value: "x" }] }, /System.History cannot be set/],
     [{ ...c, fields: [...c.fields, field("System.Title")] }, /listed twice/],
   ]) assert.match(String(write(input)), re, JSON.stringify(input).slice(0, 120));
-  assert.match(gate(ado("wit_work_item_write"), { ...c, project: "Other" }), /limited to project "Payments"/);
+  assert.match(gate(ado("wit_work_item_write"), { ...c, project: "Other" }), /only in the board project "Payments"/);
 
   const GUARD = fileURLToPath(new URL("../scripts/guard.mjs", import.meta.url));
   const run = () => spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ session_id: SID, cwd: tmp, tool_name: ado("wit_work_item_write"), tool_input: c }), encoding: "utf8", env: process.env });
@@ -241,7 +242,7 @@ test("new tickets always have the ticket format: sections, numbered criteria, Bu
   // Claude Code's prompt shows the whole formatted ticket as the plugin stored it
   hook(fac("ticket_draft"), {}, text(d));
   const ask = checkGates({ tool: fac("ticket_draft_approve"), input: { draftId: d.draftId, title: base.title, workItemType: "User Story" }, session: session() }, store, policy).ask;
-  for (const part of ["## Goal", "## What should change", "## Out of scope", "1. Given a fee of 1.005 USD", "repo:demo"]) assert.ok(ask.includes(part), part);
+  for (const part of ["## Goal", "## What should change", "## Out of scope", "1. Given a fee of 1.005 USD", "## Code location"]) assert.ok(ask.includes(part), part);
 });
 
 test("the plugin's records cannot be changed with Claude's file or shell tools; run workspaces can", () => {

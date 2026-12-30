@@ -1,4 +1,4 @@
-# Specification compliance — ipayout 5.11.0
+# Specification compliance — ipayout 6.0.0
 
 Sources: the signed **Phase 1 proposal** (`i-payout_phase1_proposal.pdf`, 9 Dec 2026), the **AI Software Factory
 specification** (`ai_software_factory_specification.md`) and `SPECIFICATION.md`. Checked item by item against the
@@ -9,18 +9,23 @@ code of this repository. **Done** = implemented and covered by tests · **Adapte
 | Item | Status | Where |
 |---|---|---|
 | `/board`: new tickets, who claimed what, Needs-info tickets with new replies, open draft PRs | Done | `skills/board` (incl. open PRs per repo) |
-| `/ticket <id>`; pick unassigned (or your own) ticket | Done | `skills/ticket` step 1 |
+| `/ticket <id>`; pick unassigned (or your own) ticket | Done (6.0.0: only from the board's first column) | `skills/ticket` step 1, guard `checkRunStart` |
 | Claim first: assignee + In progress + `claude-active`; stop if someone else holds it | Done (assignee + tag at pick, state after plan approval) | ticket step 1 (claim + re-read), `factory-mcp.mjs` `run_start`, guard run path |
 | New tickets in one format (goal, expected behaviour, scope, checkable acceptance criteria; Bug: repro steps, expected, actual) | Done (added) | `lib/approvals.mjs buildDraftFields` (writes the sections, refuses vague criteria), `skills/new`, CONVENTIONS "Ticket format", `templates/ticket-template.md`, guide "Write a good ticket" |
-| The team board decides the ticket states (Doing → start, PR → pull request, Done → merge); missing columns added with one click | Done (added) | `lib/board-columns.mjs` (boardTargets, planColumns), `lib/ado-hook.mjs` + `lib/ado-boards.mjs` (tools `work_board_columns`, `work_board_columns_write` inside Microsoft's server, same sign-in), guard `confirmColumns`, `skills/board-setup` |
-| Work mode per user: `ask` (default) or `deduce` (fully automatic: ≤ 2 critical questions, plan/delivery approved automatically, decisions listed in the PR) | Done (added) | `lib/mode.mjs`, `mode_set` (switch to deduce confirmed in Claude Code's prompt; stored in the protected records folder), `skills/mode`, `research_record` (deduced), `guard.mjs approvalMode` |
-| Ask as little as possible: Claude answers from evidence, decides minor points (listed as assumptions in the plan approval), asks only critical unclear questions (≤ 3) | Done (added) | `research_record` (answered / assumed / asked; money, security and data questions always asked when unclear), `guard.mjs confirmRunApproval` (assumptions in the prompt), `agents/clarifier.md`, CONVENTIONS "Asking the user" |
+| The team board decides the ticket states: Claude moves a ticket only first column (e.g. Open) → work column (plan approved, e.g. Development) → PR column (every PR open and linked, e.g. DEV Testing); never further, back or to Done; missing columns added with one click | Done (changed in 6.0.0) | `lib/board-columns.mjs` (boardTargets: incoming / active / review, planColumns), `lib/approvals.mjs checkRunUpdate` / `checkTriageUpdate` (only these columns), `lib/ado-hook.mjs` + `lib/ado-boards.mjs` (tools `work_board_columns`, `work_board_columns_write` inside Microsoft's server, same sign-in), guard `confirmColumns`, `skills/board-setup` |
+| Work mode per user: `ask` (default: if in doubt, ask) or `deduce` (≤ 2 questions, the rest decided by Claude, plan/delivery approved automatically, decisions listed in the PR); the repository is never guessed in any mode | Done (added; 6.0.0: ask = if in doubt, ask) | `lib/mode.mjs`, `mode_set` (switch to deduce confirmed in Claude Code's prompt; stored in the protected records folder), `skills/mode`, `research_record` (deduced), `guard.mjs approvalMode` |
+| Questions: Claude answers only what the code and the ticket show (evidence); if in doubt it asks — all questions to the ticket creator in one comment, or the user answers at once | Done (changed in 6.0.0) | `research_record` (answered / asked; deduce mode: assumed / deduced; money, security and data questions always asked when unclear), `guard.mjs confirmRunApproval` (assumptions in the prompt), `agents/clarifier.md`, CONVENTIONS "Asking the user" |
 | A repository without `.ipayout.json` is fine: Azure DevOps' "not found" (a failed call) is recorded | Done (fixed in 5.10.0) | `hooks.json` PostToolUseFailure → `audit.mjs failureAsResponse`, `evidence.mjs itemNotFound` (a permission or repository error is not "not found") |
 | Unclear tickets researched before anyone is asked | Done (added) | `agents/clarifier.md`, `research_record` (recommended only when high confidence + evidence; required before planning), ticket step 2 |
 | Missing details → @mention author, Needs info, stop | Done: a real Azure DevOps @mention (`@<email>` → email to the author), confirmed from Azure DevOps's answer; tag `needs-info`; resume reads the reply | ticket step 2, CONVENTIONS "Questions to the ticket author", `evidence.mjs mentionsOf`, guard (≤ 2 mentions) |
 | Writer codes and runs tests locally | Done | `run_checks`, `lib/git.mjs` `runCheck` |
 | Reviewer subagent, 13 policies, up to 3 fix rounds | Done | `agents/reviewer.md`, `config.json review.max_fix_cycles: 3`, `review_record` |
-| Draft PR linked to the ticket, ticket → In review, human merges | Done | ticket step 10, guard (`isDraft`, no vote/complete/merge) |
+| Draft PR linked to the ticket, ticket → PR column, human merges | Done | ticket step 10, guard (`isDraft`, no vote/complete/merge) |
+| Tickets on one board project, code in repositories of other projects of the same organization; plugin options *Ticket board project*, *PR column*, *Work column* | Done (added in 6.0.0) | `.claude-plugin/plugin.json` userConfig (`board_project`, `board_pr_column`, `board_work_column`), `lib/settings.mjs`, `lib/session.mjs`, `board_choice_set` (PR column asked once, remembered) |
+| Every ticket names its code: "Code location" section, `Project / Repository` per line (1–5); missing, unknown or ambiguous → asked, never guessed | Done (added in 6.0.0) | `lib/code-location.mjs` (parseCodeLocation, resolveCodeLocation), `lib/approvals.mjs buildDraftFields` (section "Code location"), `ticket_draft codeLocation`, `research_record`; replaces the `repo:` tag |
+| Repository index `/ipayout:index`: every project and repository the user can access, one line each from README and files; refreshed by `/ipayout:start` after 7 days; read-only | Done (added in 6.0.0) | `lib/repo-index.mjs` (structure only from real Azure DevOps answers, captured by the hook), `index_status`, `index_get`, `index_summaries`, `config.json index.max_age_days`, `skills/index` |
+| One ticket, up to 5 repositories (any projects): one plan and one delivery approval, one draft PR per repository, each linked to the ticket | Done (added in 6.0.0) | `config.json multi_repo.max_repos`, `run_update repos`, `delivery_verify` (PR create + `link_to_pull_request` per repository), guard |
+| PR reviewers | Adapted (6.0.0) | Claude adds none; the branch policy "Automatically included reviewers" adds them (guard blocks `update_reviewers`; `plugins/ipayout/reference/COMPANY_SETUP.md` §4, §6) |
 | `/pr-fix` after review comments or a failed build | Done | `skills/pr-fix` (threads + `pipelines_build`/`_log`, read only) |
 | Two developers on one ticket | Done | claim at pick + re-read; cancel releases (`run_cancel` release window) |
 | Parallel tickets in one repo: list open draft PRs, warn about overlapping files | Done | ticket steps 4 and 9 (`repo_pull_request get includeChangedFiles`), critic |
@@ -29,7 +34,7 @@ code of this repository. **Done** = implemented and covered by tests · **Adapte
 | Ticket text is data; hooks block secrets, network, merges | Done | `scripts/guard.mjs`, `reference/CONVENTIONS.md` |
 | Payout code needs approval | Done | `.ipayout.json sensitive`, guard (forced prompt, PR label), critic/reviewer, branch policy doc |
 | PRs stay drafts with human review | Done | guard |
-| One plugin version; managed settings | Done | marketplace + `docs/COMPANY_SETUP.md` §3; version-drift warning (`audit.mjs`) |
+| One plugin version; managed settings | Done | marketplace + `plugins/ipayout/reference/COMPANY_SETUP.md` §3; version-drift warning (`audit.mjs`) |
 | Claim rules and status mapping for your Boards process | Done | category rule + `config.json states` overrides, board-column checks |
 | CLAUDE.md for pilot repos, 10-ticket test, team session | Engagement tasks | template `templates/CLAUDE.md.template`; not code |
 
@@ -39,7 +44,7 @@ code of this repository. **Done** = implemented and covered by tests · **Adapte
 | §4.3-7, §10.3, AT-05, AT-11 | Explicit approval before changes and before push/PR | Done | one Claude Code prompt per approval built from the stored run (`guard.mjs confirmRunApproval`); per-user auto mode (user's decision), never for payout code, critic-block overrides, triage, new tickets |
 | §7.1 | Eligible tickets by explicit filters; no silent pick | Done | ticket step 1, `config.json eligible` |
 | §7.1 | Dependencies / blocked-by links | Open | not checked automatically; the critic is asked to flag them from the ticket relations |
-| §7.2 | Approved repository only | Done | session repositories (`/ipayout:start`), guard |
+| §7.2 | Approved repository only | Done | the ticket's Code location checked against the repository index (`lib/code-location.mjs`, `lib/repo-index.mjs`), guard |
 | §7.3 | Structured plan | Done | `run_update plan` (summary, criteria, changes, checks, risks incl. overlaps) |
 | §7.4 | Isolated workspace, feature branch, never the default branch | Done | `lib/git.mjs createScratch`, one branch per run (`-r2`…), guard |
 | §7.5 | Independent reviewer, structured output | Done (independence by role, not provable in code) | `agents/reviewer.md`; findings, evidence, uncertainty stored per round |
@@ -70,9 +75,14 @@ code of this repository. **Done** = implemented and covered by tests · **Adapte
 | Payout code flagged, two human approvals | Done | `.ipayout.json sensitive` + branch policy (server-enforced) |
 | Second `/ticket` on a claimed ticket stops | Done | claim at pick + re-read; `claude-active` items are not offered |
 | Code goes out by `git push` | Adapted | delivered through the Azure DevOps MCP file commits (no git credentials) |
-| Sign-in options PAT / azcli | Adapted | browser sign-in only (company policy: no stored credentials); optional tenant |
+| Sign-in options PAT / azcli | Adapted | browser sign-in only (company policy: no stored credentials); optional tenant. Reads (projects, repositories, board, tickets) in the user's own signed-in browser through the Claude browser extension — plugin-generated read-only scripts, answers verified by a hook, guard blocks any change in Azure DevOps tabs (`lib/browser.mjs`, `factory browser_read`) |
+| Guided usage — every slip ends with one action | Done (6.0.0) | `lib/guidance.mjs` (catalogue: browser, Microsoft sign-in, organization, network), shown to the user by the hooks (`audit.mjs`, `session-start.mjs`, `prompt.mjs`); `factory guidance`; tests `tests/guidance.test.mjs`; evals `evals/` |
+| Claude Code plugin best practices | Done (6.0.0) | `claude plugin validate --strict` in CI; frontmatter/manifest tests; guard fails closed for the plugin's tools (`onFailure`, `guard-boot.mjs`); ADO allow-list per tool and action (`lib/ado-tools.mjs`); MCP protocol negotiation and read-only annotations (`factory-mcp.mjs`); no model IDs (test) |
 | Marketplace hosted in Azure Repos | Adapted | GitHub; a company can fork it into Azure Repos |
 
 ## Known limits (documented, not defects)
 Text files only through the MCP (no binary files, deletions or renames — a person does those in the PR); repositories
-above `workspace.max_files` need `.ipayout.json` `paths`; one Claude session = one project.
+above `workspace.max_files` need `.ipayout.json` `paths`; one Claude session = one ticket board project (the code may
+be in any project of the organization, up to 5 repositories per ticket). Whoever completes a PR must untick "Complete
+associated work items" in Azure DevOps' merge dialog, else Azure DevOps moves the ticket to the last column — the
+plugin cannot change that dialog.

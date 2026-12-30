@@ -1,0 +1,124 @@
+{
+ "_comment": "tools/list of @azure-devops/mcp 2.11.1 (domains core work work-items repositories pipelines): name → action enum (null = no action). Regenerate when ADO_MCP_VERSION changes.",
+ "core_list_project_teams": null,
+ "core_list_projects": null,
+ "core_get_identity_ids": null,
+ "work": [
+  "list_iterations",
+  "list_team_iterations",
+  "get_team_settings",
+  "get_team_capacity",
+  "get_iteration_capacities"
+ ],
+ "work_iteration_write": [
+  "create",
+  "assign"
+ ],
+ "work_capacity_write": null,
+ "pipelines_build": [
+  "list",
+  "get_status",
+  "get_changes"
+ ],
+ "pipelines_build_log": [
+  "list",
+  "get_content"
+ ],
+ "pipelines_definition": [
+  "list",
+  "list_revisions"
+ ],
+ "pipelines_run": [
+  "get",
+  "list"
+ ],
+ "pipelines_artifact": [
+  "list",
+  "download"
+ ],
+ "pipelines_write": [
+  "run_pipeline",
+  "create_pipeline",
+  "rename_pipeline",
+  "update_build_stage"
+ ],
+ "repo_repository": [
+  "get",
+  "list"
+ ],
+ "repo_pull_request": [
+  "get",
+  "list",
+  "list_by_commits"
+ ],
+ "repo_pull_request_org": null,
+ "repo_pull_request_thread": [
+  "list",
+  "list_comments"
+ ],
+ "repo_branch": [
+  "get",
+  "list",
+  "list_mine"
+ ],
+ "repo_file": [
+  "get_content",
+  "list_directory"
+ ],
+ "repo_file_write": [
+  "create",
+  "update"
+ ],
+ "repo_search_commits": null,
+ "repo_pull_request_write": [
+  "create",
+  "update",
+  "update_reviewers",
+  "vote"
+ ],
+ "repo_pull_request_thread_write": [
+  "create",
+  "reply",
+  "update",
+  "update_status"
+ ],
+ "repo_create_branch": null,
+ "wit_work_item": [
+  "get",
+  "get_batch",
+  "list_comments",
+  "my",
+  "list_revisions",
+  "list_for_iteration",
+  "get_type"
+ ],
+ "wit_query": [
+  "get",
+  "get_results",
+  "wiql"
+ ],
+ "wit_backlog": [
+  "list",
+  "list_work_items",
+  "reorder"
+ ],
+ "wit_work_item_attachment": null,
+ "wit_work_item_attachment_upload": null,
+ "wit_work_item_attachment_link": null,
+ "wit_work_item_write": [
+  "create",
+  "update",
+  "update_batch",
+  "add_child"
+ ],
+ "wit_work_item_comment_write": [
+  "add",
+  "update"
+ ],
+ "wit_work_item_link_write": [
+  "link",
+  "unlink",
+  "link_to_pull_request",
+  "add_artifact_link"
+ ]
+}

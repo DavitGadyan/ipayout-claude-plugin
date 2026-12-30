@@ -7,7 +7,10 @@
       ],
       "env": {
         "IPAYOUT_ADO_ORG": "${user_config.ado_org}",
-        "IPAYOUT_ADO_TENANT": "${user_config.ado_tenant}"
+        "IPAYOUT_ADO_TENANT": "${user_config.ado_tenant}",
+        "IPAYOUT_BOARD_PROJECT": "${user_config.board_project}",
+        "IPAYOUT_BOARD_PR_COLUMN": "${user_config.board_pr_column}",
+        "IPAYOUT_BOARD_WORK_COLUMN": "${user_config.board_work_column}"
       }
     },
     "factory": {
@@ -18,7 +21,10 @@
       "env": {
         "IPAYOUT_ADO_ORG": "${user_config.ado_org}",
         "CLAUDE_PROJECT_DIR": "${CLAUDE_PROJECT_DIR}",
-        "IPAYOUT_APPROVAL_MODE": "${user_config.approval_mode}"
+        "IPAYOUT_APPROVAL_MODE": "${user_config.approval_mode}",
+        "IPAYOUT_BOARD_PROJECT": "${user_config.board_project}",
+        "IPAYOUT_BOARD_PR_COLUMN": "${user_config.board_pr_column}",
+        "IPAYOUT_BOARD_WORK_COLUMN": "${user_config.board_work_column}"
       }
     }
   }

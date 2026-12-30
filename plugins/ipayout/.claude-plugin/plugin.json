@@ -1,11 +1,14 @@
 {
   "name": "ipayout",
-  "version": "5.11.0",
+  "version": "6.0.0",
   "icon": ".claude-plugin/icon.png",
-  "description": "AI Software Factory blueprint for Claude: one Azure Boards ticket to a tested, independently reviewed draft PR in Azure Repos — everything through Microsoft's Azure DevOps MCP with each user's own Microsoft sign-in; no credentials, git sign-in or company data in the plugin.",
+  "description": "AI Software Factory blueprint for Claude: one Azure Boards ticket to a tested, independently reviewed draft PR in Azure Repos. Reads Azure DevOps in the user's own signed-in browser (Claude browser extension, Chrome or Edge); changes go through Microsoft's Azure DevOps MCP with the user's own Microsoft sign-in. No credentials, git sign-in or company data in the plugin.",
   "author": {
-    "name": "David Gadyan"
+    "name": "David Gadyan",
+    "url": "https://github.com/DavitGadyan"
   },
+  "homepage": "https://github.com/DavitGadyan/ipayout-claude-plugin#readme",
+  "repository": "https://github.com/DavitGadyan/ipayout-claude-plugin",
   "keywords": [
     "azure-devops",
     "azure-boards",
@@ -25,10 +28,28 @@
       "description": "Only if the sign-in picks the wrong company: the tenant ID or domain of your Azure DevOps organization (ask your admin). Leave empty otherwise.",
       "required": false
     },
+    "board_project": {
+      "type": "string",
+      "title": "Ticket board project (optional)",
+      "description": "The project whose board holds the tickets, when the code lives in other projects (ask your admin). Empty = choose the project in /ipayout:start.",
+      "required": false
+    },
+    "board_pr_column": {
+      "type": "string",
+      "title": "PR column (optional)",
+      "description": "The board column a ticket moves to when its pull request(s) are open (ask your admin). Empty = a column named PR, else Claude asks once.",
+      "required": false
+    },
+    "board_work_column": {
+      "type": "string",
+      "title": "Work column (optional)",
+      "description": "The board column a ticket moves to when its plan is approved. Empty = the first in-progress column of the board.",
+      "required": false
+    },
     "approval_mode": {
       "type": "string",
       "title": "Work mode",
-      "description": "ask (default) = Claude asks only critical questions (at most 3) and you approve the plan and the delivery with one click each. deduce = Claude deduces almost everything (at most 2 critical questions) and approves the plan and the delivery itself. auto = no approval clicks, questions as in ask. In every mode payout code, critic blocks and new tickets still need you, and a person merges the PR. Each user can switch any time with /ipayout:mode.",
+      "description": "ask (default) = Claude answers what it can from the code and asks about everything else (questions go to the ticket creator); you approve the plan and the delivery with one click each. deduce = Claude deduces almost everything (at most 2 questions) and approves the plan and the delivery itself. auto = no approval clicks, questions as in ask. In every mode the repository is never guessed, payout code, critic blocks and new tickets still need you, and a person merges the PR. Each user can switch any time with /ipayout:mode.",
       "options": [
         "ask",
         "deduce",
