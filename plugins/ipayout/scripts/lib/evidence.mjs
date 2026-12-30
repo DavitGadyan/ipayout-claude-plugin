@@ -138,7 +138,14 @@ export function capture(run, toolName, input = {}, response) {
       ev.repoConfigAbsent = { at: now() }; // the repository has no rules file: only Azure DevOps' own answer counts
       return "the branch has no .ipayout.json (Azure DevOps: not found)";
     }
-    if (missingFile) return { what: `${input.path} not imported: Azure DevOps says it does not exist on ${run.plannedBranch}`, note: `${input.path} does not exist on ${run.plannedBranch} (Azure DevOps: not found) — it was not written to the workspace; list the folder again if a file is missing.` };
+    if (missingFile) {
+      // Azure DevOps' own answer that a path does not exist yet: a planned NEW file may be created there (and only
+      // then — a copy of the planned files only must never "create" a file that really exists and was not copied)
+      const p = `/${String(input.path || "").replaceAll("\\", "/").replace(/^\/+/, "")}`;
+      const absent = { ...(ev.absentFiles || {}), [p]: now() };
+      ev.absentFiles = Object.fromEntries(Object.entries(absent).slice(-300));
+      return { what: `${input.path} does not exist on ${run.plannedBranch} (Azure DevOps: not found)`, note: `${input.path} does not exist on ${run.plannedBranch} (Azure DevOps: not found) — nothing was written; fine for a NEW file of the plan, otherwise list the folder again.` };
+    }
     if (input.action === "get_content" && !failed) {
       return { importFile: { path: input.path, content: text }, what: `imported ${input.path}` };
     }

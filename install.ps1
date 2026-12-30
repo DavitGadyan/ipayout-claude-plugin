@@ -147,7 +147,8 @@ function Install-Ipayout {
     try { Start-Process -FilePath $pick.Exe -ArgumentList $StoreUrl -ErrorAction Stop } catch { Start-Process $StoreUrl }
     if ($pick.Exe -eq 'msedge') { Write-Host '      Click: Allow extensions from other stores -> Allow -> Get -> Add extension.' }
     else { Write-Host '      Click: Add to Chrome -> Add extension.' }
-    Write-Host '      Then pin it (puzzle icon -> pin Claude), click it and sign in with your Claude account.'
+    Write-Host '      Then pin it (puzzle icon -> pin Claude), click it, sign in with your Claude account,'
+    Write-Host '      and accept the terms and every pop-up until the extension shows its chat.'
     Write-Host '      Waiting until it is added (up to 5 minutes; press Enter to skip)...'
     $until = (Get-Date).AddMinutes(5)
     while ((Get-Date) -lt $until -and -not (Test-Extension $pick)) {

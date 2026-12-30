@@ -165,7 +165,8 @@ EOF2
   say "Opening the Claude extension in ${name:-your browser}."
   if ! open_in "$how"; then warn "could not open it - open $STORE_URL in Chrome or Edge"; return 0; fi
   echo "      Click: Add to Chrome -> Add extension (Edge: Allow extensions from other stores -> Allow -> Get)."
-  echo "      Then pin it (puzzle icon -> pin Claude), click it and sign in with your Claude account."
+  echo "      Then pin it (puzzle icon -> pin Claude), click it, sign in with your Claude account,"
+  echo "      and accept the terms and every pop-up until the extension shows its chat."
   [ -n "$dir" ] && [ -n "$tty" ] || return 0
   echo "      Waiting until it is added (up to 5 minutes; press Enter to skip)..."
   until has_extension "$dir"; do

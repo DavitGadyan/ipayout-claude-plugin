@@ -123,8 +123,8 @@ export const CATALOGUE = {
   },
   "browser-extension-missing": {
     who: "user", where: "outside", vars: ["browser"],
-    say: "The Claude extension is not in {browser} yet. Claude opened its page there: click Add to Chrome (in Edge: Allow extensions from other stores, then Get), sign in to the extension with your Claude account, then click Done.",
-    help: ["Edge: on the Chrome Web Store page click Allow extensions from other stores → Allow → Get → Add extension.", "Chrome: Add to Chrome → Add extension.", "Pin it: puzzle icon in the toolbar → pin Claude. Click it and sign in with the same Claude account as here.", "The page did not open? Open {browser} and go to https://chromewebstore.google.com, search for Claude (by Anthropic)."],
+    say: "The Claude extension is not in {browser} yet. Claude opened its page there: click Add to Chrome (in Edge: Allow extensions from other stores, then Get). Open the extension, sign in and accept every pop-up until it shows the chat, then click Done.",
+    help: ["Edge: on the Chrome Web Store page click Allow extensions from other stores → Allow → Get → Add extension.", "Chrome: Add to Chrome → Add extension.", "Pin it: puzzle icon in the toolbar → pin Claude. Click it and sign in with the same Claude account as here.", "Accept the terms and every pop-up the extension shows until it opens its chat box; before that Claude cannot use it.", "The page did not open? Open {browser} and go to https://chromewebstore.google.com, search for Claude (by Anthropic)."],
     ask: outside("Extension added and signed in?"), retry: "check for mcp__claude-in-chrome__* tools (ToolSearch); none → factory guidance browser-not-connected",
     escalate: { after: 2, to: "browser-still-failing" },
   },

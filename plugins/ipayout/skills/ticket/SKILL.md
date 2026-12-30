@@ -74,7 +74,9 @@ opens once; the hook compares the account with the browser's. Any note `ipayout 
    Active, top 20) → for each `repo_pull_request` get with `includeChangedFiles` → planned files that open PRs also
    change ("#<pr> by <author> also changes <file>") go into the plan's `risks`. Then `run_update plan:{summary,
    acceptanceCriteria, clarifications, changes (exact files), checks [{name, run, windows?, cwd}], risks} to:
-   awaiting_plan_approval`. **Several repositories** → also `parts: [{repoId, summary, changes[], checks[]}]`, exactly
+   awaiting_plan_approval`. A repository with more than 400 files gets a copy of the planned files only (step 6), so
+   include at least one check that works on those files alone (e.g. a syntax or content check of the changed
+   YAML/JSON) — the pull request's build checks the rest. **Several repositories** → also `parts: [{repoId, summary, changes[], checks[]}]`, exactly
    one per repository (`changes` still lists every file, as `<project>/<repository>: <file>`). Only create/update text
    files — deleting or renaming files and binaries cannot be delivered through the MCP (say so in the plan if the
    ticket needs it). Files under a repo's `.ipayout.json` `sensitive.paths` are **payout code**: name them in the plan.
@@ -107,6 +109,10 @@ opens once; the hook compares the account with the browser's. Any note `ipayout 
    `/.ipayout.json` and `/CLAUDE.md`) → `ado` `repo_file` get_content for every listed file (same repositoryId,
    project and version; skip binaries) — the plugin writes each file into the workspace (a hook message "was NOT
    written" → stop, CONVENTIONS **When something fails**) — → `factory` `workspace_ready` (skipped = binaries).
+   **A large repository** (more than 400 files, or the list is too large to show): do not copy it all and never ask
+   the team to change the repository — get_content `/.ipayout.json` and each file of the approved plan in this
+   repository (a NEW file answers "not found": fine) → `factory` `workspace_ready {scope: "planned", files: [those
+   paths]}`. Only those files may then change; read other files with `repo_file` without copying them.
    Then edit **only under `editHere`**, only planned files of that repository.
 7. **Checks** — `run_checks {runId}` until `allPassed: true` (show commands, exit codes).
 8. **Code review** — **ipayout:reviewer** (runId) → `review_record` **before touching any file** (edits are blocked

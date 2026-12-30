@@ -4,7 +4,7 @@ ipayout turns an Azure Boards ticket into a tested, reviewed **draft pull reques
 and the delivery; a person always merges.
 
 It works the same on **Windows, macOS and Linux**, in the **Claude desktop app** (Code tab; Windows and macOS), in
-**Claude Code in a terminal** (all three), or in **VS Code** (all three). This guide is for plugin version **6.2.0**.
+**Claude Code in a terminal** (all three), or in **VS Code** (all three). This guide is for plugin version **6.2.1**.
 
 > A readable version with a table of contents and per-system tabs: open **[ipayout-guide.html](ipayout-guide.html)**
 > in a browser.
@@ -24,6 +24,19 @@ It works the same on **Windows, macOS and Linux**, in the **Claude desktop app**
 
 ## Install (once per computer, about 10 minutes)
 
+**Watch the whole install first (4:52): [video on Loom](https://www.loom.com/share/12f9e2ba5d6d45de9f5438229a4808af)** — Windows with the Claude extension in **Chrome**
+(in Edge the same, after *Allow extensions from other stores*). The 5 steps:
+
+| # | Step | In the video |
+|---|---|---|
+| 1 | Git and Node.js: search Windows for PowerShell, paste the command, Enter, **Yes** when Windows asks | [0:35](https://www.loom.com/share/12f9e2ba5d6d45de9f5438229a4808af?t=35) |
+| 2 | Add the plugin: Code tab → **+** → Plugins → Add marketplace → `DavitGadyan/ipayout-claude-plugin` → install **ipayout** | [1:18](https://www.loom.com/share/12f9e2ba5d6d45de9f5438229a4808af?t=78) |
+| 3 | Settings: Plugins → ipayout → **Azure DevOps organization** `i-payout` → Save | [2:45](https://www.loom.com/share/12f9e2ba5d6d45de9f5438229a4808af?t=165) |
+| 4 | Claude extension (can be added by hand): *Add to Chrome*, then open the extension and **accept the terms and every pop-up until it shows the chat** | [3:35](https://www.loom.com/share/12f9e2ba5d6d45de9f5438229a4808af?t=215) |
+| 5 | Type `/ipayout:setup` — it sets up the rest; then open Azure DevOps with your tickets and type `/ipayout:start` | [4:10](https://www.loom.com/share/12f9e2ba5d6d45de9f5438229a4808af?t=250) |
+
+The sections below give each step in detail.
+
 ### 1. Install Git and Node.js (one command)
 
 The Claude app needs **Git** before it can add the plugin ("Git is required to add marketplaces"), and the plugin
@@ -33,7 +46,8 @@ off), opens the **Claude browser extension** in Edge or Chrome and waits until y
 in a terminal — adds or updates the plugin. Run it again any time: it also repairs a broken earlier download.
 
 **Windows** — open **PowerShell** (Start menu → type *PowerShell* → Enter), paste, press Enter, click **Yes** when
-Windows asks:
+Windows asks. Watch it first (50 s, Node.js and Git with winget):
+[media/git-node-install.mp4](media/git-node-install.mp4) — the HTML guide plays it next to the steps.
 ```powershell
 irm https://raw.githubusercontent.com/DavitGadyan/ipayout-claude-plugin/main/install.ps1 | iex
 ```
@@ -119,7 +133,8 @@ with its own sign-in.
    - **Google Chrome**: **Add to Chrome** → **Add extension**.
    - Brave, Arc, Vivaldi: as Chrome. Opera: first install Opera's "Install Chrome Extensions" add-on.
 2. Pin it (puzzle-piece icon → pin **Claude**), click it and **sign in with the same Claude account** you use in
-   Claude Code.
+   Claude Code. Then **accept the terms and every pop-up** the extension shows (permissions, welcome screens) until it
+   opens its **chat** — before that, Claude cannot use it. The video shows this in Chrome ([3:35](https://www.loom.com/share/12f9e2ba5d6d45de9f5438229a4808af?t=215)).
 3. Connect it to Claude Code: type **`/chrome`**, choose your browser if asked, and turn on **Enabled by default**.
    (VS Code: `/chrome` in the prompt box → **Enabled by default**. Terminal: or start with `claude --chrome`.)
 4. In that browser, open `https://dev.azure.com/<your organization>` once and sign in with your work account.

@@ -36,7 +36,8 @@ These steps use `ado` (Microsoft's sign-in, once per session): before the first 
    awaiting_plan_approval` → **ipayout:critic** (plan) → `critique_record` → `run_approve gate: plan` (Claude Code
    shows the stored plan; one click).
 5. `workspace_prepare` (existing PR branch) → `ado` `repo_file` list_directory + get_content (repositoryId, project,
-   version = PR branch) → `workspace_ready` → edit only in `editHere`.
+   version = PR branch) → `workspace_ready` → edit only in `editHere`. A large repository (more than 400 files): copy
+   only `/.ipayout.json` and the plan's files → `workspace_ready {scope: "planned", files}` (as `/ipayout:ticket` step 6).
 6. `run_checks` → **ipayout:reviewer** → `review_record`.
 7. `git_commit` → **ipayout:critic** (delivery) → `critique_record` → `run_approve gate: delivery` (one click)
    → `delivery_files` → `ado` `repo_file_write` per file (content `"@ipayout:file"`) → `delivery_verify`.

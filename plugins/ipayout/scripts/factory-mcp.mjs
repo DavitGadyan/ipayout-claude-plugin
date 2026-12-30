@@ -130,6 +130,29 @@ function deliveryInstructions(run, files) {
   };
 }
 
+// A run's local copy is either the whole branch ("full") or, for a repository too large to copy file by file, only the
+// files of the approved plan ("planned"). With "planned", only those files may change: a file that exists in Azure
+// Repos but was not copied must never be delivered as a new file (it would replace the real one).
+const repoPath = (p) => `/${String(p || "").replaceAll("\\", "/").replace(/^\/+/, "")}`;
+function scopeProblems(run) {
+  const sc = run.workspace?.scope;
+  if (sc?.mode !== "planned") return [];
+  const allowed = new Set(sc.files || []);
+  const fresh = new Set(sc.newFiles || []);
+  return G.changes(run).filter((c) => !isRecordOf(run, LEDGER_DIR)(c.path)).flatMap((c) => {
+    const p = repoPath(c.path);
+    if (!allowed.has(p)) return [`${p} — not one of the planned files copied to this computer`];
+    if (c.status === "A" && !fresh.has(p)) return [`${p} — Azure DevOps did not confirm it is new`];
+    return [];
+  });
+}
+
+/** How many files a full copy may have: the repository's .ipayout.json maxFiles, else the team policy (max 5000). */
+function fullCopyMax(run) {
+  const repoMax = run.workspace?.worktree ? Number(G.repoConfig(run.workspace.worktree).maxFiles) : NaN;
+  return Math.min(Number.isInteger(repoMax) && repoMax > 0 ? repoMax : policy.workspace?.max_files || 400, 5000);
+}
+
 /** The next browser step for /ipayout:setup, from what this computer shows (only the tool list proves "connected"). */
 function browserNext(env, detected) {
   if (env.supported === false) return `cannot work here (${env.reason}) — factory guidance ${env.code}; the Microsoft sign-in path`;
@@ -809,39 +832,67 @@ const TOOLS = {
         state: run.state, editHere: ws.worktree,
         next: [
           `ado repo_file list_directory: repositoryId ${repo.id || repo.name}, project ${repo.project || run.project}, path "/", recursive true, recursionDepth 10, version ${run.plannedBranch}, versionType Branch (repeat for deeper folders if needed)`,
-          `ado repo_file get_content for each listed file (same repositoryId and project, version ${run.plannedBranch}, versionType Branch) — the plugin writes each one into the folder; skip binaries (images, archives)`,
+          `up to ${fullCopyMax(run)} files → ado repo_file get_content for each listed file (same repositoryId and project, version ${run.plannedBranch}, versionType Branch) — the plugin writes each one into the folder; skip binaries (images, archives) → factory workspace_ready`,
+          `more files, or the list is too large to show → copy only the planned files: ado repo_file get_content for each file of the approved plan in this repository (a NEW file answers "not found" — that is fine) → factory workspace_ready {scope: "planned", files: [those paths]}`,
           `always also ado repo_file get_content path "/.ipayout.json" (same version) — the repository's rules; a "not found" answer is fine`,
-          "factory workspace_ready",
         ],
       };
     },
   },
 
   workspace_ready: {
-    description: "Finish the import: checks that every listed file (except skipped binaries) was fetched, records the baseline, and moves the run to implementing. Edit only inside editHere afterwards.",
-    schema: { runId: { type: "string" }, skipped: { type: "array", items: { type: "string" }, description: "binary files you did not fetch" }, required: ["runId"] },
+    description: "Finish the import and move the run to implementing; edit only inside editHere afterwards. scope full (default): every listed file (except skipped binaries) was fetched. scope planned — for a repository too large to copy file by file: files = the approved plan's files of this repository, each fetched, or answered \"not found\" by Azure DevOps (a new file); only these files may then change, and the checks run on them alone.",
+    schema: { runId: { type: "string" }, skipped: { type: "array", items: { type: "string" }, description: "binary files you did not fetch" }, scope: { type: "string", enum: ["full", "planned"] }, files: { type: "array", items: { type: "string" }, description: "scope planned: the plan's files of this repository, e.g. /azure-pipelines.yml" }, required: ["runId"] },
     run(a) {
       const run = store.get(a.runId);
       needRunInSession(run);
       need(run.state === "preparing_workspace" && run.workspace, "workspace_ready comes after workspace_prepare");
-      const tree = run.evidence?.tree;
-      need(tree, "no file list recorded yet — call ado repo_file list_directory on the planned branch first");
-      const repoMax = Number(G.repoConfig(run.workspace.worktree).maxFiles);
-      const max = Math.min(Number.isInteger(repoMax) && repoMax > 0 ? repoMax : policy.workspace?.max_files || 400, 5000);
-      need(tree.files.length <= max, `the repository has ${tree.files.length} files; the MCP-only workspace allows ${max} (repo .ipayout.json maxFiles, else policy workspace.max_files) — limit the import with .ipayout.json "paths"`);
+      const scope = a.scope || "full";
+      oneOf(scope, ["full", "planned"], "scope");
       const skipped = new Set(a.skipped || []);
-      need(!skipped.has("/.ipayout.json"), "/.ipayout.json cannot be skipped — it holds the repository's rules");
-      need(existsSync(join(run.workspace.worktree, ".ipayout.json")) || run.evidence?.repoConfigAbsent,
-        `fetch the repository's rules first: ado repo_file get_content path "/.ipayout.json" (version ${run.plannedBranch}, versionType Branch) — the plugin records it, or Azure DevOps' "not found" answer`);
-      const missing = tree.files.filter((f) => !skipped.has(f) && !existsSync(join(run.workspace.worktree, `.${f}`)));
-      need(!missing.length, `not imported yet (${missing.length}): ${missing.slice(0, 15).join(", ")}${missing.length > 15 ? " …" : ""}`);
+      const needRules = () => {
+        need(!skipped.has("/.ipayout.json"), "/.ipayout.json cannot be skipped — it holds the repository's rules");
+        need(existsSync(join(run.workspace.worktree, ".ipayout.json")) || run.evidence?.repoConfigAbsent,
+          `fetch the repository's rules first: ado repo_file get_content path "/.ipayout.json" (version ${run.plannedBranch}, versionType Branch) — the plugin records it, or Azure DevOps' "not found" answer`);
+      };
+      const tree = run.evidence?.tree;
+      if (scope === "full") {
+        need(tree, "no file list recorded yet — call ado repo_file list_directory on the planned branch first (a list too large to show → scope planned)");
+        const max = fullCopyMax(run);
+        need(tree.files.length <= max, `the repository has ${tree.files.length} files; more than ${max} are not copied one by one — copy only the approved plan's files: get_content each of them, then workspace_ready {scope: "planned", files: [...]}`);
+        needRules();
+        const missing = tree.files.filter((f) => !skipped.has(f) && !existsSync(join(run.workspace.worktree, `.${f}`)));
+        need(!missing.length, `not imported yet (${missing.length}): ${missing.slice(0, 15).join(", ")}${missing.length > 15 ? " …" : ""}`);
+      } else {
+        needRules();
+        const files = [...new Set((Array.isArray(a.files) ? a.files : []).map(repoPath))];
+        need(files.length && files.length <= 100, "scope planned: files = the approved plan's files of this repository (1–100)");
+        need(files.every((f) => !f.split("/").includes("..") && f !== "/"), "scope planned: plain repository paths only");
+        // only what the user approved: every file must be named in the stored plan
+        const planText = JSON.stringify(run.plan || {}).replaceAll("\\\\", "/").toLowerCase();
+        // the whole path, as the plan names it (with or without the leading slash) — not a part of another name
+        const named = (f) => new RegExp(`(^|["'\\s(:,])/?${f.slice(1).toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|["'\\s),:;])`).test(planText);
+        const notPlanned = files.filter((f) => !named(f));
+        need(!notPlanned.length, `not in the approved plan: ${notPlanned.join(", ")} — only the plan's files are copied (read other files with ado repo_file, without copying them)`);
+        const absent = run.evidence?.absentFiles || {};
+        const fetched = (f) => existsSync(join(run.workspace.worktree, `.${f}`));
+        const missing = files.filter((f) => !fetched(f) && !absent[f]);
+        need(!missing.length, `fetch these first (ado repo_file get_content, version ${run.plannedBranch}, versionType Branch): ${missing.join(", ")} — a new file is fine once Azure DevOps answered "not found"`);
+        run.workspace.scope = { mode: "planned", files, newFiles: files.filter((f) => !fetched(f)), branchFiles: tree?.files?.length || null };
+      }
       run.workspace.baseRef = G.commitAll(run.workspace.worktree, `baseline ${run.plannedBranch} @ ${tree.commitId || "?"}`, me(run), { allowEmpty: true });
       run.workspace.skipped = [...skipped];
       run.workspace.paths = Array.isArray(G.repoConfig(run.workspace.worktree).paths) ? G.repoConfig(run.workspace.worktree).paths : [];
       store.save(run);
-      store.audit(run.id, { actor: "factory", event: "workspace_ready", files: tree.files.length, skipped: skipped.size, baseRef: run.workspace.baseRef });
+      const sc = run.workspace.scope;
+      store.audit(run.id, { actor: "factory", event: "workspace_ready", scope, files: sc ? sc.files.length : tree.files.length, skipped: skipped.size, baseRef: run.workspace.baseRef });
       store.transition(run, "implementing", { actor: "factory", reason: "workspace imported", force: true });
-      return { state: "implementing", editHere: run.workspace.worktree, onlyChangeInside: run.workspace.paths.length ? run.workspace.paths : "whole repository", files: tree.files.length, skipped: [...skipped] };
+      return {
+        state: "implementing", editHere: run.workspace.worktree, scope,
+        onlyChangeInside: sc ? sc.files : run.workspace.paths.length ? run.workspace.paths : "whole repository",
+        files: sc ? sc.files.length : tree.files.length, skipped: [...skipped],
+        ...(sc ? { note: `Only the planned files are on this computer${sc.newFiles.length ? ` (new: ${sc.newFiles.join(", ")})` : ""}: change only them, and run the plan's checks that work on these files alone — the pull request's build checks the rest.` } : {}),
+      };
     },
   },
 
@@ -851,6 +902,8 @@ const TOOLS = {
     run(a) {
       const run = store.get(a.runId);
       need(["implementing", "running_checks", "changes_requested"].includes(run.state), `checks run while implementing (state is ${run.state})`);
+      const outside = scopeProblems(run);
+      need(!outside.length, `only the planned files copied to this computer may change: ${outside.join("; ")} — undo these changes`);
       const checks = G.allowedChecks(run).filter((c) => !a.names?.length || a.names.includes(c.name));
       need(checks.length, "no allowlisted checks. Add checks to the plan (user-approved) or .ipayout.json on the default branch");
       if (run.state !== "running_checks") store.transition(run, "running_checks", { actor: "factory" });
@@ -951,6 +1004,8 @@ const TOOLS = {
           run.ledger = writeLedger(run, LEDGER_DIR, run.changedFiles, store.readAudit(run.id, 2000));
         }
         const list = G.changes(run);
+        const notCopied = scopeProblems(run);
+        need(!notCopied.length, `only the planned files copied to this computer can be delivered: ${notCopied.join("; ")}`);
         const outside = G.outsidePaths(list.map((c) => c.path), ws.paths, run.ledger);
         need(!outside.length, `changes outside the project folder(s) ${JSON.stringify(ws.paths)} (repo .ipayout.json paths): ${outside.join(", ")}`);
         const bad = list.filter((c) => c.status !== "A" && c.status !== "M");

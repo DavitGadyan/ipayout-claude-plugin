@@ -33,8 +33,9 @@ Each company connects it to its own Azure DevOps with these steps. Users then si
   items the user picked (only between the first, work and PR columns,
   with a revision check so a ticket changed meanwhile is not overwritten), and `/ipayout:new` **creates** exactly the
   work item draft the user approved. Both act as the signed-in user, so Azure DevOps permissions still apply.
-- Limits of MCP delivery: text files created or updated (no deletes/renames/binaries); repositories up to
-  `workspace.max_files` files (default 400) for the local test copy.
+- Limits of MCP delivery: text files created or updated (no deletes/renames/binaries). The local test copy holds the
+  whole repository up to `workspace.max_files` files (default 400); a larger repository gets only the approved plan's
+  files (its checks then run on those files, the pull request's build checks the rest) — no repository change needed.
 
 ## 1. Organization must use Microsoft Entra ID
 Organization settings → **Microsoft Entra** must show a connected directory (company orgs normally do). Personal

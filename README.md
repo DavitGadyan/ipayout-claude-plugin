@@ -68,8 +68,9 @@ Works in the Claude desktop app (Windows, macOS), Claude Code in a terminal and 
    **Ticket board project**, **PR column** and **Work column** — then restart Claude.
 3. Install the **Claude browser extension** in **Chrome or Edge**
    ([Chrome Web Store](https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn) — in Edge
-   allow extensions from other stores), sign in to it with the same Claude account, then **`/chrome`** → **Enabled by
-   default**. Required: ipayout reads Azure DevOps in your signed-in browser.
+   allow extensions from other stores), sign in to it with the same Claude account and **accept the terms and every
+   pop-up until it shows the chat**, then **`/chrome`** → **Enabled by default**. Required: ipayout reads Azure DevOps
+   in your signed-in browser. Video of the whole install (4:52): [Loom](https://www.loom.com/share/12f9e2ba5d6d45de9f5438229a4808af).
 4. **`/ipayout:setup`** — checks and fixes everything (Node.js, Git, Microsoft's Azure DevOps MCP server, the
    organization, the browser extension, your Microsoft sign-in) and ends with **Ready** or the one thing to do next.
    Skipped a step? Any ipayout command sets up what is missing first: Claude installs after one question, saves the

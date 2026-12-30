@@ -1,4 +1,4 @@
-# Specification compliance — ipayout 6.2.0
+# Specification compliance — ipayout 6.2.1
 
 Sources: the signed **Phase 1 proposal** (`i-payout_phase1_proposal.pdf`, 9 Dec 2026), the **AI Software Factory
 specification** (`ai_software_factory_specification.md`) and `SPECIFICATION.md`. Checked item by item against the
@@ -82,6 +82,7 @@ code of this repository. **Done** = implemented and covered by tests · **Adapte
 | Tickets from one board project (`IPSDevelopmentBoard`), code in repositories of other projects — no question to users | Done (6.2.0) | `company.json` at the marketplace root (organization, boardProject; the plugin stays neutral), `lib/settings.mjs readCompanyProfile` (the user's option wins), `status.board.projectSource`; tests `tests/download.test.mjs` |
 | The first download of Microsoft's server is never cut off; a broken copy repairs itself | Done (6.2.0) | `ado-mcp.mjs` (background download via `ado-download.mjs`, waits ≤ 15 s), `lib/prereqs.mjs` (npx folder = sha512 of name@version, `repairAdoCache` renames, download lock), `setup_install` (waits, repairs, retries), guidance `npm-cache-broken` (no more "install Node.js"), installers pre-download it; tests `tests/download.test.mjs`, `tests/installer.test.mjs` |
 | The installer also installs the Claude extension | Done (6.2.0) | `install.ps1` / `install.sh`: detects browsers and the extension per profile, opens the store page in the chosen browser, waits until it is added; admins: force-install policy (`reference/COMPANY_SETUP.md` §3.5) |
+| Large repositories (more than 400 files) work without changing them | Done (6.2.1) | `workspace_ready {scope: "planned"}`: only the approved plan's files are copied (each named in the stored plan; a new file only after Azure DevOps answered "not found"), `scopeProblems` refuses any other change before checks and before delivery (a file not copied can never be delivered as new); no `.ipayout.json` `maxFiles` and no pull requests to master needed; tests `tests/scoped.test.mjs` |
 | Marketplace hosted in Azure Repos | Adapted | GitHub; a company can fork it into Azure Repos |
 
 ## Known limits (documented, not defects)

@@ -287,7 +287,8 @@ give them, that is a critical question.
   project id, repository id — `delivery_verify`'s `next` gives them). The ticket shows it in its Development section.
 - Per-repo settings live in the repo's own `.ipayout.json` on the default branch: `checks`, `paths` — the only
   folders tickets may change (e.g. `["project/"]`; edits and delivery outside are refused), `sensitive` (`paths`,
-  `label`) and `maxFiles`.
+  `label`) and `maxFiles` (a full local copy up to that many files; larger repositories get a copy of the planned
+  files only — `workspace_ready {scope: "planned"}` — so no repository needs this setting).
 
 ## Fix it, don't send the user away
 Whatever ipayout needs and is missing, Claude sets it up in the command the user typed — never "go to Configure",
@@ -316,6 +317,7 @@ Guidance codes cover the browser, the Microsoft sign-in, the organization option
 |---|---|
 | `Connection closed`, factory tools missing | Node.js missing or Claude started before it was installed → `/ipayout:setup` step 1 now (Claude checks and installs), then `factory` `guidance` `restart-claude`. |
 | ado tools missing | `factory` `guidance` `ado-reconnect` (after a new organization: `org-saved` — `/reload-plugins`). `status.adoServer.state` `downloading` → `factory` `setup_install` (waits for it) first. |
+| "the repository has N files; more than M are not copied", or the file list is too large to show | Copy only the approved plan's files: get_content each (+ `/.ipayout.json`) → `workspace_ready {scope: "planned", files}`. Never ask the team to commit `.ipayout.json` `maxFiles` or open pull requests for this. |
 | `ENOENT` … `_npx/<16 hex>/package.json` | A cut-off first download, not a missing Node.js → `factory` `setup_install` (moves the broken folder aside, downloads again), then `ado-reconnect`. |
 | `Filename too long`, `could not create the local workspace` | Windows path limit: the workspace folder is too deep → tell the plugin owner (config `workspace_root`). |
 | A plugin file is locked, missing or quarantined (antivirus) | `factory` `guidance` `plugin-damaged`; if it persists, IT allows the `.claude/plugins` folder. Never copy the file back by hand. |

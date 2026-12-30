@@ -68,7 +68,8 @@ ends the turn; after it the user types the command again and it continues.
           (https://chromewebstore.google.com/detail/claude/fcoeoabgfenejglbffodgkkbkcdhcgfn). **Edge**: open that
           link in Edge → **Allow extensions from other stores** → **Allow** → **Get** → **Add extension**. **Chrome**:
           **Add to Chrome** → **Add extension**. **Opera**: first the "Install Chrome Extensions" add-on.
-       2. Pin it (puzzle icon → pin **Claude**), click it and sign in with the **same Claude account** as here.
+       2. Pin it (puzzle icon → pin **Claude**), click it and sign in with the **same Claude account** as here, then
+          accept the terms and every pop-up until the extension shows its **chat** (before that it cannot be used).
        3. Connect it to Claude Code: type `/chrome` → choose the browser if asked → turn on **Enabled by default**
           (VS Code: `/chrome` in the prompt box → **Enabled by default**). Terminal alternative: start Claude with
           `claude --chrome`.

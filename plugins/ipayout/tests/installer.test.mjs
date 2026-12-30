@@ -111,3 +111,16 @@ test("docs: README, INSTALL and the guide give the same one-line commands, and t
   }
   assert.match(readFileSync(join(REPO, "docs", "INSTALL.md"), "utf8"), /Git is required to add marketplaces/);
 });
+
+test("guide: the Windows video is inside the page (one file to download), with steps that point into it", () => {
+  const html = readFileSync(join(REPO, "docs", "ipayout-guide.html"), "utf8");
+  const src = html.match(/<source type="video\/mp4" src="data:video\/mp4;base64,([A-Za-z0-9+/=]+)">/);
+  assert.ok(src, "the video is embedded");
+  const file = readFileSync(join(REPO, "docs", "media", "git-node-install.mp4"));
+  assert.ok(Buffer.from(src[1], "base64").equals(file), "the page and docs/media/git-node-install.mp4 are the same clip");
+  assert.ok(file.length < 1_000_000, "kept small: the guide is downloaded as one file");
+  const steps = html.slice(html.indexOf('id="vid-git-node-steps"'));
+  const times = [...steps.slice(0, steps.indexOf("</ol>")).matchAll(/data-t="([\d.]+)"/g)].map((m) => Number(m[1]));
+  assert.ok(times.length >= 4 && times.every((t, i) => i === 0 || t > times[i - 1]) && times.at(-1) < 50.4, `steps in order inside the 50 s clip: ${times}`);
+  assert.ok(steps.includes("winget install --id OpenJS.NodeJS.LTS -e; winget install --id Git.Git -e"), "the copy box has the command the video shows");
+});
